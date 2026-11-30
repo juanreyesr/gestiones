@@ -24,6 +24,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { AZUL, BTN_AZUL, BTN_BORDE, CAMPO, CAMPO_BASE, VERDE } from "./estilos-admin";
 import { HorariosCas } from "./horarios-cas";
+import { resumenTurnos } from "@/lib/cas/horarios";
 import { ModalPortal } from "@/components/modal-portal";
 import {
   type Aspirante,
@@ -257,14 +258,19 @@ export function CasView() {
       {/* Banda institucional */}
       <header className="relative overflow-hidden px-5 py-5 sm:px-7" style={{ backgroundColor: AZUL }}>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          {/* eslint-disable-next-line @next/next/no-img-element -- logo estático en /public */}
-          <img alt="Universidad Panamericana" className="h-11 w-auto sm:h-14" src="/cas/upana-logo-blanco.webp" />
-          <div className="hidden h-12 w-px bg-white/30 sm:block" />
+          <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white p-1 shadow-sm sm:h-20 sm:w-20">
+            {/* eslint-disable-next-line @next/next/no-img-element -- logo estático en /public */}
+            <img
+              alt="Centro de Atención en Salud · Universidad Panamericana"
+              className="h-full w-full object-contain"
+              src="/cas/centro-atencion-salud-600.webp"
+            />
+          </span>
           <div>
             <p className="text-[11px] font-bold uppercase tracking-[0.18em]" style={{ color: VERDE }}>
-              Facultad de Humanidades · Ciencias Psicológicas
+              Universidad Panamericana · Campus Chimaltenango
             </p>
-            <h2 className="text-xl font-bold text-white sm:text-2xl">Centro de Asistencia Social · CAS</h2>
+            <h2 className="text-xl font-bold text-white sm:text-2xl">Centro de Atención en Salud · CAS</h2>
             <p className="text-sm text-white/75">Gestión de estudiantes aspirantes a práctica</p>
           </div>
         </div>
@@ -537,6 +543,11 @@ export function CasView() {
                         <p className="text-[11px] text-slate-400" title="Fecha y hora de inscripción (hora de Guatemala)">
                           Inscrito: {fechaHoraInscripcion(a.created_at)}
                         </p>
+                        {(a as { turnos_disponibles?: string[] | null }).turnos_disponibles?.length ? (
+                          <p className="mt-1 max-w-xs text-xs font-medium text-[#00247B]" title="Días y jornadas que marcó">
+                            📅 {resumenTurnos((a as { turnos_disponibles?: string[] | null }).turnos_disponibles)}
+                          </p>
+                        ) : null}
                         {a.disponibilidad ? (
                           <p className="mt-1 max-w-xs text-xs text-slate-500" title="Disponibilidad tentativa">
                             🕒 {a.disponibilidad}
@@ -589,6 +600,11 @@ export function CasView() {
                   <div className="mt-2">
                     <EtiquetaPractica campus={a.campus} practica={a.practica} />
                   </div>
+                  {(a as { turnos_disponibles?: string[] | null }).turnos_disponibles?.length ? (
+                    <p className="mt-2 text-xs font-medium text-[#00247B]">
+                      📅 {resumenTurnos((a as { turnos_disponibles?: string[] | null }).turnos_disponibles)}
+                    </p>
+                  ) : null}
                   {a.disponibilidad ? <p className="mt-2 text-xs text-slate-500">🕒 {a.disponibilidad}</p> : null}
                   <div className="mt-3">
                     <Contacto aspirante={a} />
@@ -629,7 +645,7 @@ export function CasView() {
               onClick={(e) => e.stopPropagation()}
             >
               <h3 className="text-lg font-bold" style={{ color: AZUL }}>
-                Preinscripción CAS UPANA
+                Preinscripción · Centro de Atención en Salud
               </h3>
               {/* eslint-disable-next-line @next/next/no-img-element -- QR generado en el navegador */}
               <img alt="Código QR del formulario de preinscripción" className="mx-auto my-4 w-64" src={qr.imagen} />

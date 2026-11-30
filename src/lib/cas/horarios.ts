@@ -121,7 +121,23 @@ export function organizarHorarios(
   const nuevas: Asignacion[] = [];
   const sinEspacio: ResultadoOrganizacion["sinEspacio"] = [];
 
+  // Demanda de los que vienen después: cuánto «necesita» cada turno el resto.
+  // Quien solo puede un turno pesa 1; quien puede en 6, pesa 1/6 en cada uno.
+  // Así, quien tiene varias opciones igual de buenas toma la menos pedida y
+  // no le quita su único espacio a alguien con número mayor.
+  const demanda = new Map<string, number>(TURNOS.map((t) => [t.id, 0]));
+  const disponiblesDe = (x: AspiranteHorario) =>
+    x.turnos_disponibles && x.turnos_disponibles.length > 0
+      ? x.turnos_disponibles
+      : TURNOS.map((t) => t.id);
+  const sumarDemanda = (x: AspiranteHorario, signo: 1 | -1) => {
+    const lista = disponiblesDe(x);
+    for (const t of lista) demanda.set(t, (demanda.get(t) ?? 0) + signo / lista.length);
+  };
+  ordenados.forEach((x) => sumarDemanda(x, 1));
+
   for (const a of ordenados) {
+    sumarDemanda(a, -1); // su propia demanda no cuenta contra sí mismo
     const propias = porAspirante.get(a.id) ?? [];
     if (propias.length >= TURNOS_POR_SEMANA) continue;
 
@@ -162,8 +178,9 @@ export function organizarHorarios(
         new Set([...clinicas, ...propias.map((p) => p.clinica)]).size === 1
           ? 0
           : 0.5;
+      const presion = turnos.reduce((s, t) => s + (demanda.get(t) ?? 0), 0);
       const orden = turnos.reduce((s, t) => s + indiceTurno(t), 0) / 100; // desempate estable
-      return carga + mismaClinica + orden;
+      return carga + 3 * presion + mismaClinica + orden;
     };
 
     if (propias.length === 0) {
@@ -474,4 +491,52 @@ export async function exportarHorarioExcel(
   enlace.download = `cas-horario-${new Date().toISOString().slice(0, 10)}.xlsx`;
   enlace.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+// ============================================================
+// Turnos que elige el estudiante (formulario público y «mis datos»)
+// ============================================================
+
+const IDS_TURNOS = new Set<string>(TURNOS.map((t) => t.id));
+
+/** Deja solo turnos válidos, sin repetir y en el orden de la semana. */
+export function limpiarTurnos(valor: unknown): TurnoId[] {
+  if (!Array.isArray(valor)) return [];
+  const elegidos = new Set(valor.filter((v): v is string => typeof v === "string" && IDS_TURNOS.has(v)));
+  return TURNOS.map((t) => t.id).filter((id) => elegidos.has(id));
+}
+
+/**
+ * Comprueba que los turnos alcancen para las 8 horas semanales y sean
+ * coherentes con la modalidad. Devuelve el problema o null.
+ */
+export function validarTurnos(turnos: string[], modalidad: ModalidadId): string | null {
+  if (turnos.length < TURNOS_POR_SEMANA)
+    return "Selecciona al menos un día con jornada completa o dos medias jornadas (8 horas por semana).";
+  const dias = new Map<string, Set<string>>();
+  for (const id of turnos) {
+    const t = turnoDe(id);
+    dias.set(t.dia, new Set([...(dias.get(t.dia) ?? []), t.jornada]));
+  }
+  const hayDiaCompleto = [...dias.values()].some((j) => j.has("m") && j.has("t"));
+  if (modalidad === "dia_completo" && !hayDiaCompleto)
+    return "Elegiste «un día completo»: marca al menos un día con jornada completa (mañana y tarde).";
+  if (modalidad === "dos_medios" && dias.size < 2)
+    return "Elegiste «dos medias jornadas»: marca jornadas en al menos dos días distintos.";
+  return null;
+}
+
+/** «Lunes (completo), Miércoles (tarde), Sábado (mañana)». */
+export function resumenTurnos(turnos: string[] | null | undefined): string {
+  if (!turnos || turnos.length === 0) return "";
+  const dias: { nombre: string; jornadas: Set<string> }[] = [];
+  for (const t of TURNOS) {
+    if (!turnos.includes(t.id)) continue;
+    const ultimo = dias[dias.length - 1];
+    if (ultimo && ultimo.nombre === t.diaNombre) ultimo.jornadas.add(t.jornada);
+    else dias.push({ nombre: t.diaNombre, jornadas: new Set([t.jornada]) });
+  }
+  return dias
+    .map((d) => `${d.nombre} (${d.jornadas.size === 2 ? "completo" : d.jornadas.has("m") ? "mañana" : "tarde"})`)
+    .join(", ");
 }

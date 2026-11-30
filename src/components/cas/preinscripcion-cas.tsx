@@ -4,6 +4,8 @@ import { CheckCircle2, Loader2, Lock, PencilLine, ShieldCheck } from "lucide-rea
 import Link from "next/link";
 import { useState } from "react";
 import { CAMPUS, PRACTICAS, type PracticaId } from "@/lib/cas/aspirantes";
+import { type ModalidadId, validarTurnos } from "@/lib/cas/horarios";
+import { AvisoNoGarantiza, SelectorTurnos } from "./selector-turnos";
 import { AZUL, CAMPO, CORREO_RE, Campo, MarcoCas } from "./marco-cas";
 
 type Estado = "editando" | "enviando" | "ok" | "duplicado" | "cerrado";
@@ -19,7 +21,9 @@ export function PreinscripcionCas({ abierto, mensajeCerrado }: { abierto: boolea
   const [telefono, setTelefono] = useState("");
   const [correoInstitucional, setCorreoInstitucional] = useState("");
   const [correoPersonal, setCorreoPersonal] = useState("");
-  const [disponibilidad, setDisponibilidad] = useState("");
+  const [disponibilidad, setDisponibilidad] = useState(""); // comentarios opcionales
+  const [turnos, setTurnos] = useState<string[]>([]);
+  const [modalidad, setModalidad] = useState<ModalidadId>("indistinto");
   const [campusOpcion, setCampusOpcion] = useState(""); // uno de CAMPUS u «otro»
   const [campusOtro, setCampusOtro] = useState("");
   const [consentimiento, setConsentimiento] = useState(false);
@@ -34,6 +38,8 @@ export function PreinscripcionCas({ abierto, mensajeCerrado }: { abierto: boolea
     if (!campusOpcion) return "Elige el campus al que perteneces.";
     if (campusOpcion === "otro" && campusOtro.trim().length < 2) return "Escribe el nombre de tu campus.";
     if (!practica) return "Elige la práctica a la que optas.";
+    const problemaTurnos = validarTurnos(turnos, modalidad);
+    if (problemaTurnos) return problemaTurnos;
     if (telefono.replace(/\D/g, "").length < 8) return "Escribe un número de teléfono válido (8 dígitos o más).";
     if (!CORREO_RE.test(correoInstitucional.trim())) return "Escribe tu correo institucional.";
     if (correoPersonal.trim() && !CORREO_RE.test(correoPersonal.trim())) return "El correo personal no es válido.";
@@ -62,6 +68,8 @@ export function PreinscripcionCas({ abierto, mensajeCerrado }: { abierto: boolea
           correoInstitucional,
           correoPersonal,
           disponibilidad,
+          turnos,
+          modalidad,
           campus: campusOpcion === "otro" ? campusOtro.trim() : campusOpcion,
           consentimiento,
           sitio,
@@ -137,7 +145,7 @@ export function PreinscripcionCas({ abierto, mensajeCerrado }: { abierto: boolea
           <form className="grid gap-6" noValidate onSubmit={enviar}>
             <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
               <p className="text-sm leading-6 text-slate-600">
-                El <strong className="text-slate-800">Centro de Asistencia Social (CAS)</strong> de la Universidad
+                El <strong className="text-slate-800">Centro de Atención en Salud (CAS)</strong> de la Universidad
                 Panamericana, <strong className="text-slate-800">Campus Chimaltenango</strong>, recibirá a estudiantes de
                 la Escuela de Ciencias Psicológicas para su práctica en consejería familiar (4.º año) y su práctica
                 profesional en psicología clínica (5.º año). La práctica se realiza en Chimaltenango; puedes
@@ -269,15 +277,28 @@ export function PreinscripcionCas({ abierto, mensajeCerrado }: { abierto: boolea
                   );
                 })}
               </div>
-              <Campo etiqueta="Disponibilidad tentativa (opcional)">
+            </section>
+
+            <section className="grid gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+              <h2 className="text-base font-bold" style={{ color: AZUL }}>
+                Días y jornadas en que podrías hacer tu práctica <span className="text-red-600">*</span>
+              </h2>
+              <SelectorTurnos
+                modalidad={modalidad}
+                onCambiarModalidad={setModalidad}
+                onCambiarTurnos={setTurnos}
+                turnos={turnos}
+              />
+              <Campo etiqueta="Comentarios sobre tu disponibilidad (opcional)">
                 <textarea
-                  className={`${CAMPO} min-h-24`}
+                  className={`${CAMPO} min-h-20`}
                   maxLength={1000}
                   onChange={(e) => setDisponibilidad(e.target.value)}
-                  placeholder="Días y horarios en que podrías asistir, por ejemplo: lunes y miércoles por la tarde, sábados por la mañana."
+                  placeholder="Por ejemplo: trabajo los jueves por la tarde; puedo cambiar de día con anticipación."
                   value={disponibilidad}
                 />
               </Campo>
+              <AvisoNoGarantiza />
             </section>
 
             {/* Campo trampa: oculto para personas, los bots suelen llenarlo. */}

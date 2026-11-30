@@ -1,7 +1,7 @@
 import { getSupabaseClient } from "@/lib/supabase";
 
 /**
- * CAS (Centro de Asistencia Social, UPANA): estudiantes aspirantes a hacer su
+ * CAS (Centro de Atención en Salud, UPANA): estudiantes aspirantes a hacer su
  * práctica en el centro. Fase 1: base de datos de aspirantes. Los horarios y
  * asignaciones se agregan después, en tablas propias que apunten a esta.
  */

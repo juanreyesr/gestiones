@@ -1,5 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { rateLimit, rateLimitResponse } from "@/lib/server/rate-limit";
+import { MODALIDADES, type ModalidadId, limpiarTurnos, resumenTurnos, validarTurnos } from "@/lib/cas/horarios";
 import { appUrl, esc, notificar } from "@/lib/server/telegram";
 import { getSupabaseClient } from "@/lib/supabase";
 
@@ -47,7 +48,28 @@ export async function POST(request: Request) {
       p_campus: texto(cuerpo.campus, 80),
       p_disponibilidad: texto(cuerpo.disponibilidad, 1000),
     };
-    const { data, error } = await supabase.rpc("gestionesjj_public_cas_actualizar_datos", datos);
+    const turnos = limpiarTurnos(cuerpo.turnos);
+    const modalidad: ModalidadId = MODALIDADES.some((m) => m.id === cuerpo.modalidad)
+      ? (cuerpo.modalidad as ModalidadId)
+      : "indistinto";
+    if (validarTurnos(turnos, modalidad)) return NextResponse.json({ estado: "invalido" }, sinCache);
+
+    let { data, error } = await supabase.rpc("gestionesjj_public_cas_actualizar_datos", {
+      ...datos,
+      p_turnos: turnos,
+      p_modalidad: modalidad,
+    });
+    // Sin la migración 077: firma anterior, con los turnos como texto.
+    if (error && faltaFuncion(error)) {
+      const nombreModalidad = MODALIDADES.find((m) => m.id === modalidad)?.nombre ?? "Indistinto";
+      const texto = [`Turnos: ${resumenTurnos(turnos)} · Modalidad: ${nombreModalidad}`, datos.p_disponibilidad.trim()]
+        .filter(Boolean)
+        .join("\n");
+      ({ data, error } = await supabase.rpc("gestionesjj_public_cas_actualizar_datos", {
+        ...datos,
+        p_disponibilidad: texto.slice(0, 1000),
+      }));
+    }
     if (error) {
       return NextResponse.json({ estado: faltaFuncion(error) ? "no_disponible" : "error" }, sinCache);
     }
@@ -58,8 +80,9 @@ export async function POST(request: Request) {
         await notificar(
           "cas_preinscripciones",
           [
-            "✏️ <b>CAS UPANA: un estudiante actualizó sus datos</b>",
+            "✏️ <b>CAS (Centro de Atención en Salud): un estudiante actualizó sus datos</b>",
             `${esc(datos.p_nombre.trim())} · ID ${esc(carne.toUpperCase())}`,
+            `📅 ${esc(resumenTurnos(turnos))}`,
             `📞 ${esc(datos.p_telefono.trim())}`,
           ].join("\n"),
           panel ? { botones: [[{ text: "Abrir GestionesJJ", url: panel }]] } : undefined,
