@@ -4,6 +4,8 @@ import { ArrowLeft, CheckCircle2, Loader2, Search } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { CAMPUS, practicaDe } from "@/lib/cas/aspirantes";
+import { type ModalidadId, limpiarTurnos, validarTurnos } from "@/lib/cas/horarios";
+import { AvisoNoGarantiza, SelectorTurnos } from "./selector-turnos";
 import { AZUL, CAMPO, CORREO_RE, Campo, MarcoCas } from "./marco-cas";
 
 type Datos = {
@@ -16,6 +18,8 @@ type Datos = {
   campus: string | null;
   disponibilidad: string | null;
   orden_inscripcion: number | null;
+  turnos_disponibles?: string[] | null;
+  modalidad?: ModalidadId | null;
 };
 
 type Paso = "identificar" | "editar" | "guardado";
@@ -39,6 +43,8 @@ export function MisDatosCas() {
   const [campusOpcion, setCampusOpcion] = useState("");
   const [campusOtro, setCampusOtro] = useState("");
   const [disponibilidad, setDisponibilidad] = useState("");
+  const [turnos, setTurnos] = useState<string[]>([]);
+  const [modalidad, setModalidad] = useState<ModalidadId>("indistinto");
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState("");
 
@@ -86,6 +92,8 @@ export function MisDatosCas() {
       setCampusOpcion(d.campus ? (principal ? d.campus : "otro") : "");
       setCampusOtro(d.campus && !principal ? d.campus : "");
       setDisponibilidad(d.disponibilidad ?? "");
+      setTurnos(limpiarTurnos(d.turnos_disponibles ?? []));
+      setModalidad(d.modalidad ?? "indistinto");
       setPaso("editar");
     } catch {
       setError("Sin conexión. Revisa tu internet e inténtalo de nuevo.");
@@ -101,6 +109,8 @@ export function MisDatosCas() {
     if (telefono.replace(/\D/g, "").length < 8) return setError("Escribe un número de teléfono válido (8 dígitos o más).");
     if (correoPersonal.trim() && !CORREO_RE.test(correoPersonal.trim())) return setError("El correo personal no es válido.");
     if (!campus) return setError("Elige el campus al que perteneces.");
+    const problemaTurnos = validarTurnos(turnos, modalidad);
+    if (problemaTurnos) return setError(problemaTurnos);
     setError("");
     setOcupado(true);
     try {
@@ -111,6 +121,8 @@ export function MisDatosCas() {
         correoPersonal,
         campus,
         disponibilidad,
+        turnos,
+        modalidad,
       });
       if (res.estado !== "ok") {
         setError(mensaje(res.estado));
@@ -224,7 +236,19 @@ export function MisDatosCas() {
                 />
               ) : null}
             </Campo>
-            <Campo etiqueta="Disponibilidad tentativa (opcional)">
+          </section>
+
+          <section className="grid gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <h2 className="text-base font-bold" style={{ color: AZUL }}>
+              Días y jornadas en que podrías hacer tu práctica
+            </h2>
+            <SelectorTurnos
+              modalidad={modalidad}
+              onCambiarModalidad={setModalidad}
+              onCambiarTurnos={setTurnos}
+              turnos={turnos}
+            />
+            <Campo etiqueta="Comentarios sobre tu disponibilidad (opcional)">
               <textarea
                 className={`${CAMPO} min-h-24`}
                 maxLength={1000}
@@ -232,6 +256,7 @@ export function MisDatosCas() {
                 value={disponibilidad}
               />
             </Campo>
+            <AvisoNoGarantiza />
           </section>
 
           {errorVisible}

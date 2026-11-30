@@ -1,5 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { PRACTICAS } from "@/lib/cas/aspirantes";
+import { MODALIDADES, type ModalidadId, limpiarTurnos, resumenTurnos, validarTurnos } from "@/lib/cas/horarios";
 import { getClientIp, rateLimit, rateLimitResponse } from "@/lib/server/rate-limit";
 import { appUrl, esc, notificar } from "@/lib/server/telegram";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -50,7 +51,30 @@ export async function POST(request: Request) {
   };
   if (!datos.p_campus) return NextResponse.json({ estado: "invalido" }, { status: 400 });
 
-  const { data, error } = await supabase.rpc("gestionesjj_public_cas_preinscripcion", datos);
+  // Días y jornadas elegidos con casillas (migración 077).
+  const turnos = limpiarTurnos(cuerpo.turnos);
+  const modalidad: ModalidadId = MODALIDADES.some((m) => m.id === cuerpo.modalidad)
+    ? (cuerpo.modalidad as ModalidadId)
+    : "indistinto";
+  if (validarTurnos(turnos, modalidad)) return NextResponse.json({ estado: "invalido" }, { status: 400 });
+
+  let { data, error } = await supabase.rpc("gestionesjj_public_cas_preinscripcion", {
+    ...datos,
+    p_turnos: turnos,
+    p_modalidad: modalidad,
+  });
+  // Sin la migración 077 la RPC aún no recibe turnos: se guardan como texto al
+  // inicio de la disponibilidad para no perderlos.
+  if (error && (error.code === "PGRST202" || /could not find the function/i.test(error.message))) {
+    const nombreModalidad = MODALIDADES.find((m) => m.id === modalidad)?.nombre ?? "Indistinto";
+    const texto = [`Turnos: ${resumenTurnos(turnos)} · Modalidad: ${nombreModalidad}`, datos.p_disponibilidad.trim()]
+      .filter(Boolean)
+      .join("\n");
+    ({ data, error } = await supabase.rpc("gestionesjj_public_cas_preinscripcion", {
+      ...datos,
+      p_disponibilidad: texto.slice(0, 1000),
+    }));
+  }
   if (error) {
     console.error("[cas/preinscripcion] rpc", { ip: getClientIp(request), mensaje: error.message });
     return NextResponse.json({ estado: "error" }, { status: 500 });
@@ -68,10 +92,11 @@ export async function POST(request: Request) {
       await notificar(
         "cas_preinscripciones",
         [
-          `🎓 <b>CAS UPANA: nueva preinscripción${numero ? ` #${numero}` : ""}</b>`,
+          `🎓 <b>CAS (Centro de Atención en Salud): nueva preinscripción${numero ? ` #${numero}` : ""}</b>`,
           `${esc(datos.p_nombre.trim())} · ID ${esc(datos.p_carne.trim().toUpperCase())}`,
           practica ? `${esc(practica.nombre)} (${esc(practica.detalle)})` : "",
           `🏫 ${esc(datos.p_campus)}`,
+          `📅 ${esc(resumenTurnos(turnos))}`,
           `📞 ${esc(datos.p_telefono.trim())}`,
         ]
           .filter(Boolean)

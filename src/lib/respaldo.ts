@@ -34,7 +34,7 @@ export const TABLAS_RESPALDO: { grupo: string; tablas: string[] }[] = [
     ],
   },
   {
-    grupo: "CAS UPANA",
+    grupo: "CAS · Centro de Atención en Salud",
     tablas: ["gestionesjj_cas_aspirantes", "gestionesjj_cas_config"],
   },
   {

@@ -64,7 +64,7 @@ export const NOTIFICACIONES: { id: TipoNotificacion; etiqueta: string; porDefect
     etiqueta: "Un día antes de la cita: pacientes sin datos generales ni consentimiento, con mensaje de WhatsApp listo (7:00 a. m.)",
     porDefecto: true,
   },
-  { id: "cas_preinscripciones", etiqueta: "CAS UPANA: nueva preinscripción de un estudiante desde el formulario público", porDefecto: true },
+  { id: "cas_preinscripciones", etiqueta: "CAS (Centro de Atención en Salud): nueva preinscripción de un estudiante desde el formulario público", porDefecto: true },
   { id: "tests_ventas", etiqueta: "Tests en línea: venta de un test o reevaluación (PayPal o tarjeta)", porDefecto: true },
   { id: "tests_alertas", etiqueta: "Tests en línea: alerta si alguien marca la pregunta de seguridad (riesgo)", porDefecto: true },
   { id: "resumen_diario", etiqueta: "Resumen diario (7:00 a. m.)", porDefecto: true },

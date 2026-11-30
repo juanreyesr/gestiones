@@ -12,7 +12,9 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
 ## Pendientes
 | Migración | Qué hace | Si falta |
 | --- | --- | --- |
-| `076_gestionesjj_cas_horarios.sql` | CAS UPANA, horarios internos: tabla `gestionesjj_cas_asignaciones` (turno × clínica, una por celda, con «fija»), columnas `turnos_disponibles` y `modalidad` en los aspirantes. RLS solo del propietario. | La pestaña «Horarios» muestra una vista previa de la organización automática, pero no deja guardar ni ajustar a mano. |
+| `076_gestionesjj_cas_horarios.sql` | CAS (Centro de Atención en Salud), horarios internos: tabla `gestionesjj_cas_asignaciones` (turno × clínica, una por celda, con «fija»), columnas `turnos_disponibles` y `modalidad` en los aspirantes. RLS solo del propietario. | La pestaña «Horarios» muestra una vista previa de la organización automática, pero no deja guardar ni ajustar a mano. |
+| `077_gestionesjj_cas_turnos_formulario.sql` | Formulario público y «mis datos» guardan los días y jornadas elegidos con casillas (`turnos_disponibles`) y la modalidad; mínimo dos medias jornadas. Requiere la 076. **Aplicar después de publicar el código.** | El formulario funciona: los días elegidos se guardan como texto al inicio de «Disponibilidad». |
+| `078_gestionesjj_cas_disponibilidad_inicial.sql` | Datos: disponibilidad de los 19 primeros preinscritos, traducida de su texto libre a turnos y modalidad (por número de orden; no pisa datos ya llenados). Requiere la 076. | Hay que marcar la disponibilidad de cada uno a mano en «Horarios». |
 
 ## Aplicadas
 | Migración | Fecha | Verificación |
