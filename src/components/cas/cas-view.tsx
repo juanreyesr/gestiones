@@ -22,6 +22,8 @@ import { Roboto } from "next/font/google";
 import QRCode from "qrcode";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { AZUL, BTN_AZUL, BTN_BORDE, CAMPO, CAMPO_BASE, VERDE } from "./estilos-admin";
+import { HorariosCas } from "./horarios-cas";
 import { ModalPortal } from "@/components/modal-portal";
 import {
   type Aspirante,
@@ -54,17 +56,6 @@ import {
 // Identidad visual de UPANA (www.upana.edu.gt): azul primario #00247B, verde de
 // acento #9FD140, gris secundario #54595F y tipografía Roboto.
 const roboto = Roboto({ subsets: ["latin"], weight: ["400", "500", "700"], display: "swap" });
-
-const AZUL = "#00247B";
-const VERDE = "#9FD140";
-
-const CAMPO_BASE =
-  "rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-[#00247B] focus:ring-2 focus:ring-[#00247B]/15";
-const CAMPO = `w-full ${CAMPO_BASE}`;
-const BTN_AZUL =
-  "inline-flex items-center justify-center gap-2 rounded-md bg-[#00247B] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#0D1967] disabled:opacity-60";
-const BTN_BORDE =
-  "inline-flex items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-[#00247B] hover:text-[#00247B] disabled:opacity-60";
 
 const VACIO: AspiranteInput = {
   nombre_completo: "",
@@ -100,6 +91,7 @@ export function CasView() {
   const [porBorrar, setPorBorrar] = useState<Aspirante | null>(null);
   const [borrando, setBorrando] = useState(false);
   const [aviso, setAviso] = useState("");
+  const [pestana, setPestana] = useState<"aspirantes" | "horarios">("aspirantes");
   const [qr, setQr] = useState<{ url: string; imagen: string } | null>(null);
 
   const [actualizando, setActualizando] = useState(false);
@@ -279,7 +271,38 @@ export function CasView() {
         <div className="absolute inset-x-0 bottom-0 h-1" style={{ backgroundColor: VERDE }} />
       </header>
 
-      <div className="grid gap-5 p-4 sm:p-6">
+      {/* Pestañas: los horarios son internos (solo la coordinación los ve). */}
+      <nav className="flex gap-1 border-b border-slate-200 bg-white px-4 sm:px-6">
+        {(
+          [
+            ["aspirantes", "Aspirantes"],
+            ["horarios", "Horarios"],
+          ] as const
+        ).map(([id, texto]) => (
+          <button
+            className={`-mb-px border-b-2 px-4 py-3 text-sm font-bold transition ${
+              pestana === id ? "border-[#00247B] text-[#00247B]" : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+            key={id}
+            onClick={() => setPestana(id)}
+            type="button"
+          >
+            {texto}
+          </button>
+        ))}
+      </nav>
+
+      {pestana === "horarios" ? (
+        <div className="p-4 sm:p-6">
+          <HorariosCas
+            aspirantes={aspirantes}
+            fuente={roboto.className}
+            onPreferenciasGuardadas={() => void actualizar(true)}
+            orden={orden}
+          />
+        </div>
+      ) : (
+        <div className="grid gap-5 p-4 sm:p-6">
         {faltaTabla ? (
           <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{error}</p>
         ) : error ? (
@@ -581,7 +604,8 @@ export function CasView() {
             </div>
           </>
         )}
-      </div>
+        </div>
+      )}
 
       {editando ? (
         <FormularioAspirante

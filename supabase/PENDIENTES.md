@@ -10,7 +10,9 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
   computadora y aprobar cada ventana de Supabase.
 
 ## Pendientes
-Ninguna por ahora.
+| Migración | Qué hace | Si falta |
+| --- | --- | --- |
+| `076_gestionesjj_cas_horarios.sql` | CAS UPANA, horarios internos: tabla `gestionesjj_cas_asignaciones` (turno × clínica, una por celda, con «fija»), columnas `turnos_disponibles` y `modalidad` en los aspirantes. RLS solo del propietario. | La pestaña «Horarios» muestra una vista previa de la organización automática, pero no deja guardar ni ajustar a mano. |
 
 ## Aplicadas
 | Migración | Fecha | Verificación |
