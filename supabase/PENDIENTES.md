@@ -10,11 +10,7 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
   computadora y aprobar cada ventana de Supabase.
 
 ## Pendientes
-| Migración | Qué hace | Si falta |
-| --- | --- | --- |
-| `076_gestionesjj_cas_horarios.sql` | CAS (Centro de Atención en Salud), horarios internos: tabla `gestionesjj_cas_asignaciones` (turno × clínica, una por celda, con «fija»), columnas `turnos_disponibles` y `modalidad` en los aspirantes. RLS solo del propietario. | La pestaña «Horarios» muestra una vista previa de la organización automática, pero no deja guardar ni ajustar a mano. |
-| `077_gestionesjj_cas_turnos_formulario.sql` | Formulario público y «mis datos» guardan los días y jornadas elegidos con casillas (`turnos_disponibles`) y la modalidad; mínimo dos medias jornadas. Requiere la 076. **Aplicar después de publicar el código.** | El formulario funciona: los días elegidos se guardan como texto al inicio de «Disponibilidad». |
-| `078_gestionesjj_cas_disponibilidad_inicial.sql` | Datos: disponibilidad de los 19 primeros preinscritos, traducida de su texto libre a turnos y modalidad (por número de orden; no pisa datos ya llenados). Requiere la 076. | Hay que marcar la disponibilidad de cada uno a mano en «Horarios». |
+Ninguna por ahora.
 
 ## Aplicadas
 | Migración | Fecha | Verificación |
@@ -33,3 +29,6 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
 | `073_gestionesjj_cas_campus.sql` | 2026-11-24 | Aplicada por Claude con aprobación del propietario (junto con el borrado del registro de prueba «ZZ-PRUEBA-CAMPUS»). Columna `campus` creada; solo queda la RPC con `p_campus` (9 parámetros), ejecutable por `anon`, que responde «invalido» sin campus; 0 aspirantes, formulario abierto. |
 | `074_gestionesjj_cas_orden_inscripcion.sql` | 2026-11-28 | Aplicada por Claude con aprobación del propietario. Los 16 aspirantes quedaron numerados 1–16 en el mismo orden que su fecha y hora de registro; la secuencia sigue en 17 y es el valor por defecto; `authenticated` puede usarla y `anon` no. |
 | `075_gestionesjj_cas_mis_datos.sql` | 2026-11-28 | Aplicada por Claude con aprobación del propietario, después de desplegar el código. Columna `actualizado_por_estudiante_at` creada; las RPC de consulta y corrección son ejecutables por `anon` y no devuelven ni cambian nada con un carné o correo que no coinciden («no_encontrado»); la preinscripción sin consentimiento responde «invalido». En producción, `/api/cas/mis-datos` responde «no_encontrado» (antes «no_disponible»). |
+| `076_gestionesjj_cas_horarios.sql` | 2026-11-30 | Aplicada por Claude con aprobación del propietario. Tabla `gestionesjj_cas_asignaciones` con RLS activo y 4 políticas del propietario, sin acceso de `anon`; columnas `turnos_disponibles` y `modalidad` creadas. |
+| `077_gestionesjj_cas_turnos_formulario.sql` | 2026-11-30 | Aplicada por Claude con aprobación del propietario, después de publicar el código. Solo quedan las firmas nuevas de las RPC (con `p_turnos` y `p_modalidad`); la preinscripción con un solo turno responde «invalido» y la corrección con datos inexistentes, «no_encontrado». |
+| `078_gestionesjj_cas_disponibilidad_inicial.sql` | 2026-11-30 | Aplicada por Claude con aprobación del propietario. Los 19 aspirantes tienen turnos y modalidad; muestra revisada (#1, #12, #13, #15, #18) igual a la interpretación de su texto. |
