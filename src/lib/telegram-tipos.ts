@@ -23,7 +23,8 @@ export type TipoNotificacion =
   | "datos_pendientes"
   | "cas_preinscripciones"
   | "tests_ventas"
-  | "tests_alertas";
+  | "tests_alertas"
+  | "calendario_academico";
 
 export const NOTIFICACIONES: { id: TipoNotificacion; etiqueta: string; porDefecto: boolean }[] = [
   { id: "citas_solicitudes", etiqueta: "Solicitudes de cita (Clínica)", porDefecto: true },
@@ -67,6 +68,11 @@ export const NOTIFICACIONES: { id: TipoNotificacion; etiqueta: string; porDefect
   { id: "cas_preinscripciones", etiqueta: "CAS (Centro de Atención en Salud): nueva preinscripción de un estudiante desde el formulario público", porDefecto: true },
   { id: "tests_ventas", etiqueta: "Tests en línea: venta de un test o reevaluación (PayPal o tarjeta)", porDefecto: true },
   { id: "tests_alertas", etiqueta: "Tests en línea: alerta si alguien marca la pregunta de seguridad (riesgo)", porDefecto: true },
+  {
+    id: "calendario_academico",
+    etiqueta: "Calendario académico: una semana antes y el mismo día de clases, evaluaciones, ingreso de notas y límites (7:00 a. m.)",
+    porDefecto: true,
+  },
   { id: "resumen_diario", etiqueta: "Resumen diario (7:00 a. m.)", porDefecto: true },
   { id: "respaldo_mensual", etiqueta: "Recordatorio para descargar el respaldo de datos (día 1 de cada mes, 7:00 a. m.)", porDefecto: true },
 ];
