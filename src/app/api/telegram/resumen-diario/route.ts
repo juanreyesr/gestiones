@@ -6,6 +6,7 @@ import { avisoCumpleanosPacientes } from "@/lib/server/cumpleanos-pacientes";
 import { avisosDatosPendientesManana } from "@/lib/server/datos-pendientes";
 import { construirResumenDiario } from "@/lib/server/telegram-bot";
 import { getSupabaseAdmin } from "@/lib/server/supabase-admin";
+import { avisoCalendarioAcademico } from "@/lib/calendario-academico";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -82,6 +83,17 @@ export async function GET(request: Request) {
       return NextResponse.json({ status: "error", error: res.error }, { status: 502 });
     }
     enviados.push("resumen");
+  }
+
+  // Calendario académico: lo que empieza en 7 días ("la próxima semana") y lo que empieza hoy.
+  if (config.preferencias.calendario_academico) {
+    const aviso = avisoCalendarioAcademico(hoy);
+    if (aviso) {
+      const res = await enviarMensaje(config.chatId, aviso, {
+        botones: [[{ text: "Ver lo que viene", callback_data: "calendario:proximos" }]],
+      });
+      if (res.ok) enviados.push("calendario_academico");
+    }
   }
 
   // Un día antes de la cita: pacientes sin hoja de datos o sin consentimiento firmado,

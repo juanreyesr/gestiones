@@ -16,6 +16,14 @@ import { enviarPruebaWhatsApp } from "./whatsapp-citas";
 import { enviarPruebaPagoWhatsApp } from "./whatsapp-pagos";
 import { enviarPredicasMes, enviarQuienPredica, pedidoDePredicas } from "./telegram-iglesia";
 import {
+  preguntaCalendarioAcademico,
+  responderCalendario,
+  textoProximos,
+  textoTrimestre,
+  trimestreActual,
+  type Trimestre,
+} from "@/lib/calendario-academico";
+import {
   botonUbicacion,
   buscarPacienteParaDatos,
   enviarEnlaceAgenda,
@@ -150,6 +158,13 @@ export async function procesarUpdate(update: TelegramUpdate) {
     await buscarPacienteParaMensaje(admin, chatId, mensajeA);
     return;
   }
+  // Calendario académico antes que la confirmación, los enlaces y la agenda:
+  // "confirmar grupos en formación" o "pago de matrícula" no son citas ni PayPal.
+  const academico = comando ? null : preguntaCalendarioAcademico(texto);
+  if (academico) {
+    await enviarMensaje(chatId, responderCalendario(academico, fechaLocal()));
+    return;
+  }
   // "confirmar Victoria", "confírmale la cita a Ana por WhatsApp".
   const confirmacion = comando ? null : pedidoDeConfirmacion(texto);
   if (confirmacion !== null) {
@@ -258,6 +273,10 @@ export async function procesarUpdate(update: TelegramUpdate) {
       return;
     case "probarpago":
       await probarPagoWhatsApp(chatId, argumento, config.chatNombre);
+      return;
+    case "calendario":
+    case "trimestre":
+      await enviarMensaje(chatId, textoCalendarioComando(argumento));
       return;
     case "predicas":
       await enviarPredicasMes(admin, chatId, argumento);
@@ -376,6 +395,19 @@ async function probarWhatsApp(chatId: number, argumento: string, chatNombre: str
   await enviarMensaje(chatId, `❌ <b>No se pudo enviar la prueba</b>${res.numero ? ` a +${esc(res.numero)}` : ""}\n<i>${esc(res.error)}</i>${pista}`);
 }
 
+/** /calendario [1|2|3|tema]: trimestre completo, un tema o lo de los próximos 30 días. */
+function textoCalendarioComando(argumento: string) {
+  const hoy = fechaLocal();
+  const arg = argumento.trim();
+  const numero = arg.match(/^([123])$/);
+  if (numero) {
+    const n = Number(numero[1]) as Trimestre;
+    return textoTrimestre(trimestreActual(hoy)?.anio ?? 2027, n, hoy);
+  }
+  const pregunta = arg ? preguntaCalendarioAcademico(arg) : null;
+  return pregunta ? responderCalendario(pregunta, hoy) : textoProximos(hoy);
+}
+
 function textoAyuda() {
   return [
     "<b>Lo que puedo hacer</b>",
@@ -397,6 +429,7 @@ function textoAyuda() {
     "/mensajes — mensajes de estudiantes sin leer",
     "/probarwhatsapp <i>número</i> — te mando el recordatorio de WhatsApp de prueba a ese número (otro distinto al del consultorio)",
     "/probarpago <i>número</i> — te mando la confirmación de pago por WhatsApp de prueba a ese número",
+    "/calendario — calendario académico: lo que viene en 30 días; <i>/calendario 1</i>, <i>2</i> o <i>3</i> para un trimestre completo; <i>/calendario parciales</i>",
     "/predicas <i>mes</i> — calendario de prédicas listo para enviar por WhatsApp (ej. /predicas octubre)",
     "/quienpredica <i>cuándo</i> — quién predica y quién cierra: <i>hoy, domingo, martes, fin de semana, 12/10</i>",
     "",
@@ -405,6 +438,7 @@ function textoAyuda() {
     "🗓 También puedes preguntar escribiendo normal: <i>¿qué tengo mañana?</i>, <i>¿tengo compromisos el viernes?</i>",
     "📲 Para confirmarle su cita a un paciente: <i>confirmar Victoria</i> o <i>confírmale la cita a Ana</i>.",
     "💬 Para escribirle a un paciente: <i>enviar mensaje a Ana</i> o <i>escríbele a Pedro</i>.",
+    "🎓 Calendario académico: <i>¿cuándo comienzan las clases del primer trimestre?</i>, <i>¿cuándo son los parciales?</i>, <i>extraordinarias del tercer trimestre</i>, <i>¿hay clases el 15/09?</i>",
     "⛪ O sobre la iglesia: <i>quiero las prédicas de octubre</i>, <i>¿quién predica este fin de semana?</i>, <i>¿quién predica el martes?</i>",
   ].join("\n");
 }
@@ -1303,6 +1337,12 @@ async function procesarCallback(admin: SupabaseClient, query: CallbackQuery) {
 
   const [ambito, accion, id] = (query.data ?? "").split(":");
   const messageId = query.message!.message_id;
+
+  if (ambito === "calendario" && accion === "proximos") {
+    await responder("Calendario académico");
+    await enviarMensaje(chatId, textoProximos(fechaLocal()));
+    return;
+  }
 
   if (ambito === "cita" && id && (accion === "ca" || accion === "dz")) {
     await procesarCallbackCita(admin, chatId, messageId, accion, id, query.message?.text ?? "", responder);
