@@ -10,7 +10,7 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
   computadora y aprobar cada ventana de Supabase.
 
 ## Pendientes
-Ninguna por ahora.
+- `079_gestionesjj_calendario_academico.sql`: tabla del calendario académico (Coordinación) con RLS del propietario y el calendario 2027 precargado. Sin ella, el bot usa la copia de 2027 del código y la pestaña «Calendario académico» lo muestra en solo lectura.
 
 ## Aplicadas
 | Migración | Fecha | Verificación |

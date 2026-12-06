@@ -6,7 +6,8 @@ import { avisoCumpleanosPacientes } from "@/lib/server/cumpleanos-pacientes";
 import { avisosDatosPendientesManana } from "@/lib/server/datos-pendientes";
 import { construirResumenDiario } from "@/lib/server/telegram-bot";
 import { getSupabaseAdmin } from "@/lib/server/supabase-admin";
-import { avisoCalendarioAcademico } from "@/lib/calendario-academico";
+import { avisoCalendarioAcademico, resumenSemanalCalendario } from "@/lib/calendario-academico";
+import { cargarEventosAcademicos } from "@/lib/server/calendario-academico";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -85,14 +86,18 @@ export async function GET(request: Request) {
     enviados.push("resumen");
   }
 
-  // Calendario académico: lo que empieza en 7 días ("la próxima semana") y lo que empieza hoy.
+  // Calendario académico: los lunes, resumen de esta semana y la próxima; todos los días, lo que
+  // empieza en 7 días ("la próxima semana") y las fechas clave que empiezan hoy.
   if (config.preferencias.calendario_academico) {
-    const aviso = avisoCalendarioAcademico(hoy);
-    if (aviso) {
-      const res = await enviarMensaje(config.chatId, aviso, {
+    const eventos = await cargarEventosAcademicos(admin);
+    const semanal = diaSemana(hoy) === 1 ? resumenSemanalCalendario(eventos, hoy) : null;
+    const aviso = avisoCalendarioAcademico(eventos, hoy);
+    for (const texto of [semanal, aviso]) {
+      if (!texto) continue;
+      const res = await enviarMensaje(config.chatId, texto, {
         botones: [[{ text: "Ver lo que viene", callback_data: "calendario:proximos" }]],
       });
-      if (res.ok) enviados.push("calendario_academico");
+      if (res.ok && !enviados.includes("calendario_academico")) enviados.push("calendario_academico");
     }
   }
 

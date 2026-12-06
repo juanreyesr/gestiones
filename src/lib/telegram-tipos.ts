@@ -70,7 +70,7 @@ export const NOTIFICACIONES: { id: TipoNotificacion; etiqueta: string; porDefect
   { id: "tests_alertas", etiqueta: "Tests en línea: alerta si alguien marca la pregunta de seguridad (riesgo)", porDefecto: true },
   {
     id: "calendario_academico",
-    etiqueta: "Calendario académico: una semana antes y el mismo día de clases, evaluaciones, ingreso de notas y límites (7:00 a. m.)",
+    etiqueta: "Calendario académico (Coordinación): resumen de la semana cada lunes, aviso una semana antes y el mismo día de clases, evaluaciones, ingreso de notas y límites (7:00 a. m.)",
     porDefecto: true,
   },
   { id: "resumen_diario", etiqueta: "Resumen diario (7:00 a. m.)", porDefecto: true },
