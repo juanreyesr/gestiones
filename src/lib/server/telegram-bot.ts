@@ -16,13 +16,14 @@ import { enviarPruebaWhatsApp } from "./whatsapp-citas";
 import { enviarPruebaPagoWhatsApp } from "./whatsapp-pagos";
 import { enviarPredicasMes, enviarQuienPredica, pedidoDePredicas } from "./telegram-iglesia";
 import {
+  anioVigente,
   preguntaCalendarioAcademico,
   responderCalendario,
   textoProximos,
   textoTrimestre,
-  trimestreActual,
   type Trimestre,
 } from "@/lib/calendario-academico";
+import { cargarEventosAcademicos } from "./calendario-academico";
 import {
   botonUbicacion,
   buscarPacienteParaDatos,
@@ -162,7 +163,7 @@ export async function procesarUpdate(update: TelegramUpdate) {
   // "confirmar grupos en formación" o "pago de matrícula" no son citas ni PayPal.
   const academico = comando ? null : preguntaCalendarioAcademico(texto);
   if (academico) {
-    await enviarMensaje(chatId, responderCalendario(academico, fechaLocal()));
+    await enviarMensaje(chatId, responderCalendario(await cargarEventosAcademicos(admin), academico, fechaLocal()));
     return;
   }
   // "confirmar Victoria", "confírmale la cita a Ana por WhatsApp".
@@ -276,7 +277,7 @@ export async function procesarUpdate(update: TelegramUpdate) {
       return;
     case "calendario":
     case "trimestre":
-      await enviarMensaje(chatId, textoCalendarioComando(argumento));
+      await enviarMensaje(chatId, await textoCalendarioComando(admin, argumento));
       return;
     case "predicas":
       await enviarPredicasMes(admin, chatId, argumento);
@@ -395,17 +396,18 @@ async function probarWhatsApp(chatId: number, argumento: string, chatNombre: str
   await enviarMensaje(chatId, `❌ <b>No se pudo enviar la prueba</b>${res.numero ? ` a +${esc(res.numero)}` : ""}\n<i>${esc(res.error)}</i>${pista}`);
 }
 
-/** /calendario [1|2|3|tema]: trimestre completo, un tema o lo de los próximos 30 días. */
-function textoCalendarioComando(argumento: string) {
+/** /calendario [1|2|3 [año]|tema]: trimestre completo, un tema o lo de los próximos 30 días. */
+async function textoCalendarioComando(admin: SupabaseClient, argumento: string) {
   const hoy = fechaLocal();
+  const eventos = await cargarEventosAcademicos(admin);
   const arg = argumento.trim();
-  const numero = arg.match(/^([123])$/);
+  const numero = arg.match(/^([123])(?:\s+(20\d{2}))?$/);
   if (numero) {
-    const n = Number(numero[1]) as Trimestre;
-    return textoTrimestre(trimestreActual(hoy)?.anio ?? 2027, n, hoy);
+    const anio = numero[2] ? Number(numero[2]) : anioVigente(eventos, hoy);
+    return textoTrimestre(eventos, anio, Number(numero[1]) as Trimestre, hoy);
   }
   const pregunta = arg ? preguntaCalendarioAcademico(arg) : null;
-  return pregunta ? responderCalendario(pregunta, hoy) : textoProximos(hoy);
+  return pregunta ? responderCalendario(eventos, pregunta, hoy) : textoProximos(eventos, hoy);
 }
 
 function textoAyuda() {
@@ -429,7 +431,7 @@ function textoAyuda() {
     "/mensajes — mensajes de estudiantes sin leer",
     "/probarwhatsapp <i>número</i> — te mando el recordatorio de WhatsApp de prueba a ese número (otro distinto al del consultorio)",
     "/probarpago <i>número</i> — te mando la confirmación de pago por WhatsApp de prueba a ese número",
-    "/calendario — calendario académico: lo que viene en 30 días; <i>/calendario 1</i>, <i>2</i> o <i>3</i> para un trimestre completo; <i>/calendario parciales</i>",
+    "/calendario — calendario académico: lo que viene en 30 días; <i>/calendario 1</i>, <i>2</i> o <i>3</i> para un trimestre completo (<i>/calendario 1 2028</i> para otro año); <i>/calendario parciales</i>",
     "/predicas <i>mes</i> — calendario de prédicas listo para enviar por WhatsApp (ej. /predicas octubre)",
     "/quienpredica <i>cuándo</i> — quién predica y quién cierra: <i>hoy, domingo, martes, fin de semana, 12/10</i>",
     "",
@@ -1340,7 +1342,7 @@ async function procesarCallback(admin: SupabaseClient, query: CallbackQuery) {
 
   if (ambito === "calendario" && accion === "proximos") {
     await responder("Calendario académico");
-    await enviarMensaje(chatId, textoProximos(fechaLocal()));
+    await enviarMensaje(chatId, textoProximos(await cargarEventosAcademicos(admin), fechaLocal()));
     return;
   }
 

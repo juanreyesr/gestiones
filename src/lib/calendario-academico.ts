@@ -1,8 +1,11 @@
 // Calendario académico (UPANA) para la coordinación.
 //
-// Fuente: calendario académico 2027 entregado por el propietario (imagen de la
-// tabla oficial). Las fechas viajan como "YYYY-MM-DD" y se interpretan en la
-// hora de Guatemala. Para agregar otro año, sumar sus eventos a EVENTOS.
+// Los eventos viven en la tabla gestionesjj_calendario_academico (migración 079),
+// editable en /admin → Coordinación → Calendario académico, donde también se
+// sube el calendario de cada año desde la imagen que envía la universidad.
+// EVENTOS_2027 es la copia de respaldo del calendario 2027 (imagen de la tabla
+// oficial): se usa mientras la tabla no exista o esté vacía. Las fechas viajan
+// como "YYYY-MM-DD" y se interpretan en la hora de Guatemala.
 
 export type Trimestre = 1 | 2 | 3;
 export type Modalidad = "entre_semana" | "fin_de_semana" | "general";
@@ -25,15 +28,19 @@ export type TipoEventoAcademico =
   | "extraordinarias"
   | "notas_extraordinarias"
   | "capp_extraordinarias"
-  | "asueto";
+  | "asueto"
+  | "otro";
 
 export type EventoAcademico = {
+  /** Año del calendario (el del documento), aunque el evento caiga en enero del siguiente. */
   anio: number;
   trimestre: Trimestre;
   tipo: TipoEventoAcademico;
   modalidad: Modalidad;
   desde: string;
   hasta: string;
+  /** Nombre propio (obligatorio para «otro»; opcional para renombrar un tipo). */
+  nombre?: string | null;
 };
 
 export const TIPOS_EVENTO: Record<TipoEventoAcademico, { nombre: string; emoji: string; clave: boolean }> = {
@@ -63,13 +70,17 @@ export const TIPOS_EVENTO: Record<TipoEventoAcademico, { nombre: string; emoji: 
     clave: false,
   },
   asueto: { nombre: "Suspensión de clases por asueto y fiestas patronales según región", emoji: "🏖️", clave: true },
+  otro: { nombre: "Otro evento", emoji: "📌", clave: true },
 };
+
+export const TIPOS_ORDEN = Object.keys(TIPOS_EVENTO) as TipoEventoAcademico[];
+export const MODALIDADES: Modalidad[] = ["general", "entre_semana", "fin_de_semana"];
 
 const NOMBRE_TRIMESTRE: Record<Trimestre, string> = { 1: "Primer trimestre", 2: "Segundo trimestre", 3: "Tercer trimestre" };
 
 export const nombreTrimestre = (trimestre: Trimestre) => NOMBRE_TRIMESTRE[trimestre];
 
-const ETIQUETA_MODALIDAD: Record<Modalidad, string> = {
+export const ETIQUETA_MODALIDAD: Record<Modalidad, string> = {
   entre_semana: "entre semana",
   fin_de_semana: "fin de semana",
   general: "",
@@ -89,7 +100,7 @@ function trimestre(anio: number, numero: Trimestre, filas: Fila[]): EventoAcadem
 }
 
 /** Calendario académico 2027 (el tercer trimestre termina en enero de 2028). */
-export const EVENTOS: EventoAcademico[] = [
+export const EVENTOS_2027: EventoAcademico[] = [
   ...trimestre(2027, 1, [
     ["inicio_clases", "entre_semana", "2027-01-25"],
     ["inicio_clases", "fin_de_semana", "2027-01-23", "2027-01-24"],
@@ -132,7 +143,6 @@ export const EVENTOS: EventoAcademico[] = [
     ["notas_finales", "general", "2027-08-09", "2027-08-20"],
     ["capp", "general", "2027-08-23", "2027-08-26"],
     ["extraordinarias", "general", "2027-08-28", "2027-09-01"],
-    // En la tabla dice «27 agosto - 3 de septiembre» (empieza un día antes que los exámenes).
     ["notas_extraordinarias", "general", "2027-08-27", "2027-09-03"],
     ["capp_extraordinarias", "general", "2027-09-04", "2027-09-07"],
   ]),
@@ -160,7 +170,15 @@ export const EVENTOS: EventoAcademico[] = [
     ["notas_extraordinarias", "general", "2028-01-13"],
     ["capp_extraordinarias", "general", "2028-01-14", "2028-01-17"],
   ]),
-].sort((a, b) => a.desde.localeCompare(b.desde) || a.hasta.localeCompare(b.hasta));
+].sort(ordenarEventos);
+
+export function ordenarEventos(a: EventoAcademico, b: EventoAcademico) {
+  return a.desde.localeCompare(b.desde) || a.hasta.localeCompare(b.hasta);
+}
+
+export const nombreEvento = (e: Pick<EventoAcademico, "tipo" | "nombre">) => e.nombre?.trim() || TIPOS_EVENTO[e.tipo].nombre;
+
+const escaparHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 // ============================================================
 // Fechas (hora de Guatemala, UTC-6 todo el año)
@@ -201,41 +219,60 @@ export function lineaEvento(evento: EventoAcademico, conNombre = true) {
   const tipo = TIPOS_EVENTO[evento.tipo];
   const modalidad = ETIQUETA_MODALIDAD[evento.modalidad];
   const cuando = textoRango(evento.desde, evento.hasta, evento.anio);
-  const prefijo = conNombre ? `${tipo.emoji} ${tipo.nombre}` : "";
+  const prefijo = conNombre ? `${tipo.emoji} ${escaparHtml(nombreEvento(evento))}` : "";
   const detalle = modalidad ? `<i>${modalidad}</i>: ${cuando}` : cuando;
   return conNombre ? `${prefijo} — ${detalle}` : detalle;
 }
 
 // ============================================================
-// Consultas
+// Consultas (todas reciben la lista de eventos: de la tabla o EVENTOS_2027)
 // ============================================================
 
-/** Trimestre en curso o el próximo (el que aún no termina sus clases). */
-export function trimestreActual(hoy: string): { anio: number; trimestre: Trimestre } | null {
-  const fin = new Map<string, string>();
-  for (const e of EVENTOS) {
-    if (e.tipo !== "finales") continue;
+const diasEntre = (a: string, b: string) => Math.round((mediodia(b).getTime() - mediodia(a).getTime()) / 86_400_000);
+
+/**
+ * Trimestre en curso o el próximo: el primero cuyas evaluaciones finales aún
+ * no terminan (o, si no tiene finales cargadas, su último evento).
+ */
+export function trimestreActual(eventos: EventoAcademico[], hoy: string): { anio: number; trimestre: Trimestre } | null {
+  const fin = new Map<string, { finales: string | null; ultimo: string }>();
+  for (const e of eventos) {
     const clave = `${e.anio}-${e.trimestre}`;
-    if (!fin.has(clave) || e.hasta > fin.get(clave)!) fin.set(clave, e.hasta);
+    const actual = fin.get(clave) ?? { finales: null, ultimo: e.hasta };
+    if (e.hasta > actual.ultimo) actual.ultimo = e.hasta;
+    if (e.tipo === "finales" && (!actual.finales || e.hasta > actual.finales)) actual.finales = e.hasta;
+    fin.set(clave, actual);
   }
-  const siguiente = [...fin.entries()].sort((x, y) => x[1].localeCompare(y[1])).find(([, h]) => h >= hoy);
+  const siguiente = [...fin.entries()]
+    .map(([clave, f]) => [clave, f.finales ?? f.ultimo] as const)
+    .sort((x, y) => x[1].localeCompare(y[1]))
+    .find(([, h]) => h >= hoy);
   if (!siguiente) return null;
   const [anio, numero] = siguiente[0].split("-").map(Number);
   return { anio, trimestre: numero as Trimestre };
 }
 
-export function eventosDelTrimestre(anio: number, numero: Trimestre) {
-  return EVENTOS.filter((e) => e.anio === anio && e.trimestre === numero);
+/** Año del calendario que corresponde a hoy (el en curso, o el último cargado). */
+export function anioVigente(eventos: EventoAcademico[], hoy: string) {
+  return trimestreActual(eventos, hoy)?.anio ?? Math.max(...eventos.map((e) => e.anio), Number(hoy.slice(0, 4)));
+}
+
+export function aniosDisponibles(eventos: EventoAcademico[]) {
+  return [...new Set(eventos.map((e) => e.anio))].sort();
+}
+
+export function eventosDelTrimestre(eventos: EventoAcademico[], anio: number, numero: Trimestre) {
+  return eventos.filter((e) => e.anio === anio && e.trimestre === numero);
 }
 
 /** Eventos que siguen vigentes o empiezan en los próximos `dias` días. */
-export function proximosEventos(hoy: string, dias: number) {
+export function proximosEventos(eventos: EventoAcademico[], hoy: string, dias: number) {
   const limite = sumarDiasYmd(hoy, dias);
-  return EVENTOS.filter((e) => e.hasta >= hoy && e.desde <= limite);
+  return eventos.filter((e) => e.hasta >= hoy && e.desde <= limite);
 }
 
-export function eventosEnFecha(ymd: string) {
-  return EVENTOS.filter((e) => e.desde <= ymd && e.hasta >= ymd);
+export function eventosEnFecha(eventos: EventoAcademico[], ymd: string) {
+  return eventos.filter((e) => e.desde <= ymd && e.hasta >= ymd);
 }
 
 // ============================================================
@@ -267,7 +304,12 @@ const PATRONES: [RegExp, TipoEventoAcademico[]][] = [
   [/\bclases\b/, ["inicio_clases"]],
 ];
 
-export type PreguntaCalendario = { tipos: TipoEventoAcademico[]; trimestre: Trimestre | null; fecha: string | null };
+export type PreguntaCalendario = {
+  tipos: TipoEventoAcademico[];
+  trimestre: Trimestre | null;
+  fecha: string | null;
+  anio: number | null;
+};
 
 function trimestreEnTexto(t: string): Trimestre | null {
   if (/\b(primer|primero|1er|1ro|1)\s*(trimestre|ciclo)|(trimestre|ciclo)\s*(1|uno)\b/.test(t)) return 1;
@@ -278,10 +320,10 @@ function trimestreEnTexto(t: string): Trimestre | null {
 
 /**
  * Reconoce preguntas por el calendario académico: "¿cuándo comienzan las
- * clases del primer trimestre?", "parciales del 2.º trimestre", "¿hay clases
- * el 15/09?". Devuelve null si el mensaje no es sobre el calendario.
+ * clases del primer trimestre?", "parciales del 2.º trimestre 2028", "¿hay
+ * clases el 15/09?". Devuelve null si el mensaje no es sobre el calendario.
  */
-export function preguntaCalendarioAcademico(texto: string, anioBase = 2027): PreguntaCalendario | null {
+export function preguntaCalendarioAcademico(texto: string): PreguntaCalendario | null {
   const t = normalizar(texto);
   const trimestre = trimestreEnTexto(t);
   const tipos = PATRONES.find(([patron]) => patron.test(t))?.[1] ?? [];
@@ -291,29 +333,44 @@ export function preguntaCalendarioAcademico(texto: string, anioBase = 2027): Pre
   let fecha: string | null = null;
   const f = t.match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/);
   if (f) {
-    const anio = f[3] ? Number(f[3].length === 2 ? `20${f[3]}` : f[3]) : anioBase;
+    // Sin año: se resuelve con el calendario vigente al responder.
+    const anio = f[3] ? (f[3].length === 2 ? `20${f[3]}` : f[3]) : "0000";
     fecha = `${anio}-${f[2].padStart(2, "0")}-${f[1].padStart(2, "0")}`;
-    if (Number.isNaN(mediodia(fecha).getTime())) fecha = null;
   }
-  return { tipos, trimestre, fecha };
+  const anio = t.replace(f?.[0] ?? "", "").match(/\b(20\d{2})\b/);
+  return { tipos, trimestre, fecha, anio: anio ? Number(anio[1]) : null };
 }
 
 /** Respuesta en HTML de Telegram a una pregunta por el calendario. */
-export function responderCalendario(pregunta: PreguntaCalendario, hoy: string): string {
-  const { tipos, trimestre: numero, fecha } = pregunta;
+export function responderCalendario(eventos: EventoAcademico[], pregunta: PreguntaCalendario, hoy: string): string {
+  if (!eventos.length) return "Todavía no hay un calendario académico cargado. Súbelo en /admin → Coordinación → Calendario académico.";
+  const { tipos, trimestre: numero } = pregunta;
+  const anios = aniosDisponibles(eventos);
+  const anio = pregunta.anio ?? anioVigente(eventos, hoy);
+  if (!anios.includes(anio)) {
+    return `No tengo cargado el calendario académico ${anio}. Disponibles: ${anios.join(", ")}. Puedes subirlo en /admin → Coordinación → Calendario académico.`;
+  }
+  const delAnio = eventos.filter((e) => e.anio === anio);
 
-  if (fecha) {
-    const eventos = eventosEnFecha(fecha);
-    const titulo = `📅 <b>${textoRango(fecha, fecha)}</b> en el calendario académico`;
-    if (!eventos.length) return `${titulo}\nNo hay eventos ni suspensiones registrados ese día.`;
-    return [titulo, ...eventos.map((e) => `• ${lineaEvento(e)} (${nombreTrimestre(e.trimestre)})`)].join("\n");
+  if (pregunta.fecha) {
+    let fecha = pregunta.fecha;
+    if (fecha.startsWith("0000")) {
+      // Sin año: la próxima vez que cae esa fecha (desde hoy), igual que la agenda.
+      const mmdd = fecha.slice(4);
+      fecha = `${hoy.slice(0, 4)}${mmdd}`;
+      if (fecha < hoy) fecha = `${Number(hoy.slice(0, 4)) + 1}${mmdd}`;
+    }
+    if (Number.isNaN(mediodia(fecha).getTime())) return "No reconocí esa fecha. Escríbela como 15/09 o 15/09/2027.";
+    const enFecha = eventosEnFecha(eventos, fecha);
+    const titulo = `📅 <b>${textoRango(fecha, fecha, Number(hoy.slice(0, 4)))}</b> en el calendario académico`;
+    if (!enFecha.length) return `${titulo}\nNo hay eventos ni suspensiones registrados ese día.`;
+    return [titulo, ...enFecha.map((e) => `• ${lineaEvento(e)} (${nombreTrimestre(e.trimestre)} ${e.anio})`)].join("\n");
   }
 
   if (!tipos.length) {
-    const actual = trimestreActual(hoy);
-    const anio = actual?.anio ?? 2027;
-    const n = numero ?? actual?.trimestre ?? 1;
-    return textoTrimestre(anio, n, hoy, !numero && !actual);
+    const actual = trimestreActual(eventos, hoy);
+    const n = numero ?? (actual?.anio === anio ? actual.trimestre : 1);
+    return textoTrimestre(eventos, anio, n, hoy);
   }
 
   const trimestres: Trimestre[] = numero ? [numero] : [1, 2, 3];
@@ -322,27 +379,24 @@ export function responderCalendario(pregunta: PreguntaCalendario, hoy: string): 
     const info = TIPOS_EVENTO[tipo];
     const lineas: string[] = [];
     for (const n of trimestres) {
-      const eventos = EVENTOS.filter((e) => e.tipo === tipo && e.trimestre === n);
-      if (!eventos.length) continue;
-      const pasado = eventos.every((e) => e.hasta < hoy);
-      const marca = pasado ? "✔️" : "•";
-      if (eventos.length === 1) lineas.push(`${marca} <b>${nombreTrimestre(n)}:</b> ${lineaEvento(eventos[0], false)}`);
-      else lineas.push(`${marca} <b>${nombreTrimestre(n)}:</b>`, ...eventos.map((e) => `   – ${lineaEvento(e, false)}`));
+      const del = delAnio.filter((e) => e.tipo === tipo && e.trimestre === n);
+      if (!del.length) continue;
+      const marca = del.every((e) => e.hasta < hoy) ? "✔️" : "•";
+      if (del.length === 1) lineas.push(`${marca} <b>${nombreTrimestre(n)}:</b> ${lineaEvento(del[0], false)}`);
+      else lineas.push(`${marca} <b>${nombreTrimestre(n)}:</b>`, ...del.map((e) => `   – ${lineaEvento(e, false)}`));
     }
     if (lineas.length) bloques.push([`${info.emoji} <b>${info.nombre}</b>`, ...lineas].join("\n"));
   }
-  if (!bloques.length) return "No encontré esa fecha en el calendario académico 2027.";
-  const proximo = numero ? null : siguienteDe(tipos, numero, hoy);
-  if (proximo) bloques.push(`👉 Lo próximo: <b>${TIPOS_EVENTO[proximo.tipo].nombre.toLowerCase()}</b> en ${diasHasta(hoy, proximo.desde)}.`);
-  return ["🎓 <b>Calendario académico 2027</b>", ...bloques].join("\n\n");
-}
-
-function siguienteDe(tipos: TipoEventoAcademico[], numero: Trimestre | null, hoy: string) {
-  return EVENTOS.find((e) => tipos.includes(e.tipo) && (!numero || e.trimestre === numero) && e.desde >= hoy) ?? null;
+  if (!bloques.length) return `No encontré esa fecha en el calendario académico ${anio}.`;
+  if (!numero) {
+    const proximo = delAnio.find((e) => tipos.includes(e.tipo) && e.desde >= hoy);
+    if (proximo) bloques.push(`👉 Lo próximo: <b>${nombreEvento(proximo).toLowerCase()}</b> en ${diasHasta(hoy, proximo.desde)}.`);
+  }
+  return [`🎓 <b>Calendario académico ${anio}</b>`, ...bloques].join("\n\n");
 }
 
 function diasHasta(hoy: string, ymd: string) {
-  const dias = Math.round((mediodia(ymd).getTime() - mediodia(hoy).getTime()) / 86_400_000);
+  const dias = diasEntre(hoy, ymd);
   if (dias === 0) return "hoy";
   if (dias === 1) return "1 día (mañana)";
   if (dias < 14) return `${dias} días`;
@@ -351,47 +405,49 @@ function diasHasta(hoy: string, ymd: string) {
 }
 
 /** Resumen de un trimestre: primero las fechas clave y luego los trámites. */
-export function textoTrimestre(anio: number, numero: Trimestre, hoy: string, todoTerminado = false) {
-  const eventos = eventosDelTrimestre(anio, numero);
-  const clave = eventos.filter((e) => TIPOS_EVENTO[e.tipo].clave);
-  const tramites = eventos.filter((e) => !TIPOS_EVENTO[e.tipo].clave);
+export function textoTrimestre(eventos: EventoAcademico[], anio: number, numero: Trimestre, hoy: string) {
+  const del = eventosDelTrimestre(eventos, anio, numero);
+  if (!del.length) return `No hay eventos cargados para el ${nombreTrimestre(numero).toLowerCase()} ${anio}.`;
+  const clave = del.filter((e) => TIPOS_EVENTO[e.tipo].clave);
+  const tramites = del.filter((e) => !TIPOS_EVENTO[e.tipo].clave);
   const linea = (e: EventoAcademico) => `${e.hasta < hoy ? "✔️" : "•"} ${lineaEvento(e)}`;
   return [
-    `🎓 <b>${nombreTrimestre(numero)} ${anio}</b>${todoTerminado ? " (calendario ya concluido)" : ""}`,
+    `🎓 <b>${nombreTrimestre(numero)} ${anio}</b>`,
     "",
     "<b>Fechas clave</b>",
     ...clave.map(linea),
-    "",
-    "<b>Trámites y límites administrativos</b>",
-    ...tramites.map(linea),
+    ...(tramites.length ? ["", "<b>Trámites y límites administrativos</b>", ...tramites.map(linea)] : []),
     "",
     "Pregunta también: <i>¿cuándo son los parciales del segundo trimestre?</i>, <i>¿hay clases el 15/09?</i>",
   ].join("\n");
 }
 
 /** /calendario sin argumentos: lo que viene en los próximos 30 días y el trimestre en curso. */
-export function textoProximos(hoy: string, dias = 30) {
-  const eventos = proximosEventos(hoy, dias);
-  const actual = trimestreActual(hoy);
+export function textoProximos(eventos: EventoAcademico[], hoy: string, dias = 30) {
+  const lista = proximosEventos(eventos, hoy, dias);
+  const actual = trimestreActual(eventos, hoy);
   const cabecera = actual
     ? `🎓 <b>Calendario académico</b> · ${nombreTrimestre(actual.trimestre).toLowerCase()} ${actual.anio}`
     : "🎓 <b>Calendario académico</b>";
-  if (!eventos.length) {
-    const siguiente = EVENTOS.find((e) => e.desde > hoy);
+  const pie = "Usa <i>/calendario 1</i>, <i>/calendario 2</i> o <i>/calendario 3</i> para ver un trimestre completo, o pregunta: <i>¿cuándo son los finales?</i>";
+  if (!lista.length) {
+    const siguiente = eventos.find((e) => e.desde > hoy);
     return [
       cabecera,
       `Nada en los próximos ${dias} días.`,
-      siguiente ? `👉 Lo siguiente: ${lineaEvento(siguiente)} (en ${diasHasta(hoy, siguiente.desde)}).` : "No hay más eventos registrados.",
+      siguiente
+        ? `👉 Lo siguiente: ${lineaEvento(siguiente)} (en ${diasHasta(hoy, siguiente.desde)}).`
+        : "No hay más eventos cargados. Sube el calendario del próximo año en /admin → Coordinación → Calendario académico.",
       "",
-      "Usa <i>/calendario 1</i>, <i>/calendario 2</i> o <i>/calendario 3</i> para ver un trimestre completo.",
+      pie,
     ].join("\n");
   }
   return [
     cabecera,
     `<b>Próximos ${dias} días</b>`,
-    ...eventos.map((e) => `• ${lineaEvento(e)}${e.desde > hoy ? ` <i>(en ${diasHasta(hoy, e.desde)})</i>` : " <i>(en curso)</i>"}`),
+    ...lista.map((e) => `• ${lineaEvento(e)}${e.desde > hoy ? ` <i>(en ${diasHasta(hoy, e.desde)})</i>` : " <i>(en curso)</i>"}`),
     "",
-    "Usa <i>/calendario 1</i>, <i>/calendario 2</i> o <i>/calendario 3</i> para ver un trimestre completo, o pregunta: <i>¿cuándo son los finales?</i>",
+    pie,
   ].join("\n");
 }
 
@@ -399,19 +455,41 @@ export function textoProximos(hoy: string, dias = 30) {
  * Aviso diario (7:00 a. m.): todo lo que empieza dentro de 7 días ("la
  * próxima semana") y las fechas clave que empiezan hoy. null si no hay nada.
  */
-export function avisoCalendarioAcademico(hoy: string): string | null {
+export function avisoCalendarioAcademico(eventos: EventoAcademico[], hoy: string): string | null {
   const enSemana = sumarDiasYmd(hoy, 7);
-  const proximos = EVENTOS.filter((e) => e.desde === enSemana);
+  const proximos = eventos.filter((e) => e.desde === enSemana);
   // El mismo día solo las fechas clave (clases, evaluaciones, notas, asuetos), para no saturar.
-  const deHoy = EVENTOS.filter((e) => e.desde === hoy && TIPOS_EVENTO[e.tipo].clave);
+  const deHoy = eventos.filter((e) => e.desde === hoy && TIPOS_EVENTO[e.tipo].clave);
   if (!proximos.length && !deHoy.length) return null;
 
   const partesTexto = ["🎓 <b>Calendario académico</b>"];
-  if (proximos.length) {
-    partesTexto.push("", "📆 <b>La próxima semana:</b>", ...proximos.map((e) => `• ${lineaEvento(e)}`));
-  }
-  if (deHoy.length) {
-    partesTexto.push("", "⏰ <b>Empieza hoy:</b>", ...deHoy.map((e) => `• ${lineaEvento(e)}`));
-  }
+  if (proximos.length) partesTexto.push("", "📆 <b>La próxima semana:</b>", ...proximos.map((e) => `• ${lineaEvento(e)}`));
+  if (deHoy.length) partesTexto.push("", "⏰ <b>Empieza hoy:</b>", ...deHoy.map((e) => `• ${lineaEvento(e)}`));
   return partesTexto.join("\n");
+}
+
+/**
+ * Resumen de los lunes (7:00 a. m.): lo que ocurre esta semana (lunes a
+ * domingo, incluido lo que ya venía en curso) y lo que empieza la próxima.
+ * null si las dos semanas están vacías.
+ */
+export function resumenSemanalCalendario(eventos: EventoAcademico[], lunes: string): string | null {
+  const domingo = sumarDiasYmd(lunes, 6);
+  const lunesSig = sumarDiasYmd(lunes, 7);
+  const domingoSig = sumarDiasYmd(lunes, 13);
+  const estaSemana = eventos.filter((e) => e.desde <= domingo && e.hasta >= lunes);
+  const proxima = eventos.filter((e) => e.desde >= lunesSig && e.desde <= domingoSig);
+  if (!estaSemana.length && !proxima.length) return null;
+
+  const linea = (e: EventoAcademico) => `• ${lineaEvento(e)}${e.desde < lunes ? " <i>(continúa)</i>" : ""}`;
+  return [
+    "🗓 <b>Resumen semanal · calendario académico</b>",
+    `Semana del ${textoRango(lunes, domingo, Number(lunes.slice(0, 4)))}`,
+    "",
+    "<b>Esta semana:</b>",
+    ...(estaSemana.length ? estaSemana.map(linea) : ["Sin fechas del calendario."]),
+    "",
+    "<b>La próxima semana:</b>",
+    ...(proxima.length ? proxima.map(linea) : ["Sin fechas del calendario."]),
+  ].join("\n");
 }

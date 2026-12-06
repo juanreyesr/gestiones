@@ -93,6 +93,7 @@ import { PresentacionView } from "./presentacion-view";
 import { RecursosView } from "./recursos/recursos-view";
 import type { ReporteData } from "./reporte-printable";
 import { ReunionesView } from "./reuniones-view";
+import { CalendarioAcademicoView } from "./coordinacion/calendario-academico-view";
 import { SupervisionView, type IniciarSupervision } from "./supervision-view";
 import { ConfirmDialog } from "./confirm-dialog";
 import { TelegramModal } from "./telegram-modal";
@@ -115,7 +116,8 @@ type CoordinacionView =
   | "docentes"
   | "encuestas"
   | "supervision"
-  | "revision";
+  | "revision"
+  | "calendario";
 
 const areaIcons: Record<AreaId, React.ComponentType<{ className?: string }>> = {
   iglesia: Church,
@@ -1126,6 +1128,12 @@ export function GestionesApp() {
                         </div>
                       ) : null}
 
+                      {coordinacionView === "calendario" ? (
+                        <div className="border border-white/10 bg-slate-950/58 p-4 backdrop-blur-xl sm:p-5">
+                          <CalendarioAcademicoView />
+                        </div>
+                      ) : null}
+
                       {coordinacionView === "nueva" ? (
                         <div className="grid gap-5 xl:grid-cols-[1fr_360px]">
                           <div className="border border-white/10 bg-slate-950/58 p-4 backdrop-blur-xl sm:p-5">
@@ -1468,6 +1476,7 @@ function CoordinacionTabs({
     { value: "encuestas", label: "Encuesta estudiantil", corto: "Encuesta", icon: ClipboardList },
     { value: "supervision", label: "Programación de supervisiones", corto: "Supervisión", icon: CalendarCheck2 },
     { value: "revision", label: "Control de revisión", corto: "Revisión", icon: ClipboardCheck },
+    { value: "calendario", label: "Calendario académico", corto: "Calendario", icon: CalendarDays },
   ];
 
   const tiraRef = useRef<HTMLDivElement | null>(null);
