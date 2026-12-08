@@ -43,6 +43,8 @@ export function citaDeToken(token: string | null | undefined) {
 const base = () => appUrl() ?? DOMINIO_OFICIAL;
 export const urlPaginaCita = (token: string) => `${base()}/cita/${token}`;
 export const urlConfirmarPorWhatsApp = (token: string) => `${base()}/api/wa/cita?t=${encodeURIComponent(token)}`;
+export const urlCancelacionPorWhatsApp = (token: string) => `${base()}/api/wa/cancelacion?t=${encodeURIComponent(token)}`;
+export const urlAgendar = () => `${base()}/agendar`;
 
 type RawCita = {
   id: string;
@@ -134,6 +136,25 @@ export function mensajeConfirmacion(cita: CitaPublica, urlPagina: string, hora =
 
 export const enlaceConfirmacion = (cita: CitaPublica, urlPagina: string) =>
   enlaceWhatsApp(cita.telefono, mensajeConfirmacion(cita, urlPagina), cita.pais);
+
+/**
+ * Mensaje de WhatsApp al cancelar una cita: confirma la cancelación y manda
+ * el enlace para reprogramar (saludo según la hora en que se toca el botón).
+ */
+export function mensajeCancelacion(cita: CitaPublica, hora = horaGuatemala()) {
+  const saludo = saludoPorHora(hora);
+  const quien = cita.primerNombre ? `${saludo}, ${cita.primerNombre}` : saludo;
+  return [
+    `${quien}, te confirmo que la sesión del día ${cita.fecha} a las ${cita.hora}${cita.aclaracion} quedó cancelada.`,
+    "",
+    "Cuando quieras, puedes reprogramar una nueva sesión eligiendo el día y la hora que mejor te convengan aquí:",
+    urlAgendar(),
+    "",
+    "Quedo atento.",
+  ].join("\n");
+}
+
+export const enlaceCancelacion = (cita: CitaPublica) => enlaceWhatsApp(cita.telefono, mensajeCancelacion(cita), cita.pais);
 
 // ---------------------------------------------------------------------------
 // Calendario
@@ -240,8 +261,8 @@ export function mensajeRechazo(nombre: string, motivo: MotivoRechazo = "duplicid
     `${primerNombre ? `${primerNombre}, l` : "L"}amentablemente para la cita que has solicitado no me es posible atenderla ${razon}.`,
     "",
     motivo === "modalidad" && otraModalidad
-      ? `Por favor selecciona un nuevo horario en modalidad ${otraModalidad} aquí: ${base()}/agendar`
-      : `Por favor selecciona un nuevo horario aquí: ${base()}/agendar`,
+      ? `Por favor selecciona un nuevo horario en modalidad ${otraModalidad} aquí: ${urlAgendar()}`
+      : `Por favor selecciona un nuevo horario aquí: ${urlAgendar()}`,
     "",
     "Muchas gracias y perdón por los inconvenientes.",
   ].join("\n");

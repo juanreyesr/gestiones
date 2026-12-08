@@ -4,6 +4,7 @@ export type TipoNotificacion =
   | "citas_solicitudes"
   | "reservas_google"
   | "citas_recordatorio"
+  | "citas_canceladas"
   | "google_recordatorio"
   | "supervision_recordatorio"
   | "control_revision_avisos"
@@ -30,6 +31,11 @@ export const NOTIFICACIONES: { id: TipoNotificacion; etiqueta: string; porDefect
   { id: "citas_solicitudes", etiqueta: "Solicitudes de cita (Clínica)", porDefecto: true },
   { id: "reservas_google", etiqueta: "Reservas de Calendly u otros sistemas (vía Google Calendar)", porDefecto: true },
   { id: "citas_recordatorio", etiqueta: "Recordatorio 1 hora antes de cada cita", porDefecto: true },
+  {
+    id: "citas_canceladas",
+    etiqueta: "Cita cancelada desde el panel, con botón para avisarle al paciente por WhatsApp (y el enlace para reprogramar)",
+    porDefecto: true,
+  },
   { id: "google_recordatorio", etiqueta: "Aviso 1 hora antes de mis compromisos de Google Calendar", porDefecto: true },
   { id: "supervision_recordatorio", etiqueta: "Recordatorio 5 minutos antes de cada supervisión docente", porDefecto: true },
   {

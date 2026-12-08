@@ -4,6 +4,7 @@ import { botonesRechazo, tokenCita, urlConfirmarPorWhatsApp } from "./cita-publi
 import { deshacerReserva, deshacerSolicitud } from "./deshacer-solicitudes";
 import { buscarPacienteParaMensaje, enviarTarjetaMensaje, pedidoMensajePaciente } from "./telegram-mensaje-paciente";
 import { buscarCitaParaConfirmar, enviarConfirmacionCita, pedidoDeConfirmacion } from "./telegram-confirmar-cita";
+import { botonAvisoCancelacion, buscarCitaParaCancelar, enviarTarjetaCancelar, pedidoDeCancelacion } from "./telegram-cancelar-cita";
 import { buscarCoincidencia, type Coincidencia } from "@/lib/clinica/coincidencias";
 import { enlaceWhatsApp, textoRecordatorioCita } from "@/lib/clinica/recordatorio";
 import { recordatorioConUbicacion, type UbicacionConsultorio } from "@/lib/clinica/ubicacion";
@@ -166,6 +167,12 @@ export async function procesarUpdate(update: TelegramUpdate) {
     await enviarMensaje(chatId, responderCalendario(await cargarEventosAcademicos(admin), academico, fechaLocal()));
     return;
   }
+  // "cancelar la cita de Ana", "cancela la sesión de Pedro".
+  const cancelacion = comando ? null : pedidoDeCancelacion(texto);
+  if (cancelacion !== null) {
+    await buscarCitaParaCancelar(admin, chatId, cancelacion);
+    return;
+  }
   // "confirmar Victoria", "confírmale la cita a Ana por WhatsApp".
   const confirmacion = comando ? null : pedidoDeConfirmacion(texto);
   if (confirmacion !== null) {
@@ -205,7 +212,9 @@ export async function procesarUpdate(update: TelegramUpdate) {
   const orden = nombre.toLowerCase();
   if (orden === "cancelar") {
     const habia = await descartarBorrador(admin, chatId);
-    await enviarMensaje(chatId, habia ? "❌ Programación cancelada. Nada se guardó." : "No había nada en curso que cancelar.");
+    // Sin programación en curso, /cancelar [nombre] es cancelar una cita.
+    if (habia) await enviarMensaje(chatId, "❌ Programación cancelada. Nada se guardó.");
+    else await buscarCitaParaCancelar(admin, chatId, argumento);
     return;
   }
   if (orden !== "programar") await descartarBorrador(admin, chatId);
@@ -249,6 +258,9 @@ export async function procesarUpdate(update: TelegramUpdate) {
       return;
     case "confirmar":
       await buscarCitaParaConfirmar(admin, chatId, argumento);
+      return;
+    case "cancelarcita":
+      await buscarCitaParaCancelar(admin, chatId, argumento);
       return;
     case "mensaje":
       await buscarPacienteParaMensaje(admin, chatId, argumento);
@@ -426,6 +438,7 @@ function textoAyuda() {
     "/datos <i>nombre</i> — enlace para que un paciente llene sus datos (con botón de WhatsApp a su número)",
     "/mensaje <i>nombre</i> — botón de WhatsApp para escribirle a un paciente («Buenos días, Ana, te escribo para…»). También: <i>enviar mensaje a Ana</i>",
     "/confirmar <i>nombre</i> — botón para confirmarle por WhatsApp su próxima cita (con enlace para agregarla a su calendario). También: <i>confirmar Victoria</i>; sin nombre te muestro las próximas citas",
+    "/cancelarcita <i>nombre</i> — cancela su próxima cita y te doy el botón para avisarle por WhatsApp, con el enlace para reprogramar. También: <i>cancelar la cita de Ana</i>; sin nombre te muestro las próximas citas",
     "/ubicacion — dirección del consultorio con Google Maps y Waze, lista para enviar",
     "/pagos — pacientes con citas sin pagar, con botón para marcarlas pagadas",
     "/mensajes — mensajes de estudiantes sin leer",
@@ -439,6 +452,7 @@ function textoAyuda() {
     "📅 Las reservas de Calendly que lleguen a tu Google Calendar te las mando con botones para vincularlas a un paciente o crearlo.",
     "🗓 También puedes preguntar escribiendo normal: <i>¿qué tengo mañana?</i>, <i>¿tengo compromisos el viernes?</i>",
     "📲 Para confirmarle su cita a un paciente: <i>confirmar Victoria</i> o <i>confírmale la cita a Ana</i>.",
+    "❌ Si un paciente cancela: <i>cancelar la cita de Ana</i> (o /cancelarcita Ana).",
     "💬 Para escribirle a un paciente: <i>enviar mensaje a Ana</i> o <i>escríbele a Pedro</i>.",
     "🎓 Calendario académico: <i>¿cuándo comienzan las clases del primer trimestre?</i>, <i>¿cuándo son los parciales?</i>, <i>extraordinarias del tercer trimestre</i>, <i>¿hay clases el 15/09?</i>",
     "⛪ O sobre la iglesia: <i>quiero las prédicas de octubre</i>, <i>¿quién predica este fin de semana?</i>, <i>¿quién predica el martes?</i>",
@@ -890,6 +904,8 @@ async function textoCitas(admin: SupabaseClient) {
       (cita) =>
         `• ${esc(fechaHora(cita.inicio))} — ${esc(nombreCita(cita))}${cita.estado === "pendiente" ? " <i>(por confirmar)</i>" : ""}`,
     ),
+    "",
+    "<i>¿Alguien canceló? /cancelarcita nombre</i>",
   ].join("\n");
 }
 
@@ -1038,7 +1054,7 @@ async function procesarCallbackCita(
   }
   const nombre = cita.gestionesjj_pacientes?.nombre ?? cita.contacto_nombre ?? "Paciente";
   // El texto original del aviso, sin la marca de un cambio anterior.
-  const base = esc(textoActual.split("\n\n❌")[0].split("\n\n↩️")[0]);
+  const base = esc(textoActual.split("\n\n❌")[0].split("\n\n↩️")[0].replace(/\n¿La cancelo\?.*$/, ""));
 
   if (accion === "ca") {
     const { data: cambiadas } = await admin
@@ -1056,7 +1072,13 @@ async function procesarCallbackCita(
       const { error } = await deleteEvent(cita.gcal_event_id);
       if (!error) await admin.from("gestionesjj_citas").update({ gcal_event_id: null, gcal_sync_status: "pendiente" }).eq("id", id);
     }
-    await editarMensaje(chatId, messageId, `${base}\n\n❌ <b>Cancelada</b>`, [[{ text: "↩️ Deshacer", callback_data: `cita:dz:${id}` }]]);
+    const aviso = botonAvisoCancelacion(id);
+    await editarMensaje(
+      chatId,
+      messageId,
+      `${base}\n\n❌ <b>Cancelada</b>${aviso ? "\n📲 Avísale por WhatsApp: el mensaje confirma la cancelación y lleva el enlace para reprogramar." : ""}`,
+      [...(aviso ? [[aviso]] : []), [{ text: "↩️ Deshacer", callback_data: `cita:dz:${id}` }]],
+    );
     await enviarMensaje(
       chatId,
       `✍️ ¿Quieres anotar algo sobre la cancelación de <a href="${URL_NOTA_CITA}${id}">${esc(nombre)}</a>? Responde a este mensaje y lo guardo en su bitácora de citas (es opcional).`,
@@ -1464,6 +1486,12 @@ async function procesarCallback(admin: SupabaseClient, query: CallbackQuery) {
     const resultado = await resolverReserva(admin, config.ownerId, id, accionReserva, { config });
     await responder((resultado.ok ? resultado.mensaje : resultado.error).slice(0, 190));
     if (!resultado.ok) await enviarMensaje(chatId, `⚠️ ${esc(resultado.error)}`, { responderA: messageId });
+    return;
+  }
+
+  if (ambito === "cx" && accion === "ok" && id) {
+    await responder("Listo.");
+    await enviarTarjetaCancelar(admin, chatId, id);
     return;
   }
 
