@@ -10,7 +10,7 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
   computadora y aprobar cada ventana de Supabase.
 
 ## Pendientes
-- `079_gestionesjj_calendario_academico.sql`: tabla del calendario académico (Coordinación) con RLS del propietario y el calendario 2027 precargado. Sin ella, el bot usa la copia de 2027 del código y la pestaña «Calendario académico» lo muestra en solo lectura.
+Ninguna por ahora.
 
 ## Aplicadas
 | Migración | Fecha | Verificación |
@@ -32,3 +32,4 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
 | `076_gestionesjj_cas_horarios.sql` | 2026-11-30 | Aplicada por Claude con aprobación del propietario. Tabla `gestionesjj_cas_asignaciones` con RLS activo y 4 políticas del propietario, sin acceso de `anon`; columnas `turnos_disponibles` y `modalidad` creadas. |
 | `077_gestionesjj_cas_turnos_formulario.sql` | 2026-11-30 | Aplicada por Claude con aprobación del propietario, después de publicar el código. Solo quedan las firmas nuevas de las RPC (con `p_turnos` y `p_modalidad`); la preinscripción con un solo turno responde «invalido» y la corrección con datos inexistentes, «no_encontrado». |
 | `078_gestionesjj_cas_disponibilidad_inicial.sql` | 2026-11-30 | Aplicada por Claude con aprobación del propietario. Los 19 aspirantes tienen turnos y modalidad; muestra revisada (#1, #12, #13, #15, #18) igual a la interpretación de su texto. |
+| `079_gestionesjj_calendario_academico.sql` | 2026-12-08 | Aplicada por el propietario en el SQL Editor. Verificada por la API pública: la tabla `gestionesjj_calendario_academico` existe y `anon` recibe «permiso denegado» (una tabla inexistente da «Could not find the table»). El conteo de filas 2027 no se pudo revisar desde aquí (el conector de Supabase de esta sesión ve otro proyecto); la pestaña «Calendario académico» lo muestra. |
