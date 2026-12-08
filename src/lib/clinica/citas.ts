@@ -1,5 +1,5 @@
 import { getSupabaseClient } from "@/lib/supabase";
-import { avisarCitaNueva } from "./aviso-cita-nueva";
+import { avisarCitaCancelada, avisarCitaNueva } from "./aviso-cita-nueva";
 import type { CitaEstado, CitaModalidad, CitaRow, GcalSyncStatus, Moneda } from "./types";
 
 type RawCita = {
@@ -142,6 +142,7 @@ export async function cambiarEstadoCita(id: string, estado: CitaEstado, motivoEs
   }
 
   const { error } = await supabase.from("gestionesjj_citas").update(payload).eq("id", id);
+  if (!error && estado === "cancelada") avisarCitaCancelada(id);
   return { error: error ? formatCitaError(error) : null };
 }
 
