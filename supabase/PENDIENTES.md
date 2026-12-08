@@ -10,7 +10,7 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
   computadora y aprobar cada ventana de Supabase.
 
 ## Pendientes
-Ninguna por ahora.
+- `080_limpieza_historial_cron.sql`: vacía el historial de ejecuciones de pg_cron (`cron.job_run_details`, que nunca se borra solo y crece unas 4,500 filas por día) y programa una limpieza diaria que conserva 3 días. No borra datos de ningún proyecto ni detiene las tareas programadas. Antes, opcional: correr `supabase/diagnostico-tamano.sql` (solo lectura) para ver cuánto ocupa cada cosa.
 
 ## Aplicadas
 | Migración | Fecha | Verificación |
