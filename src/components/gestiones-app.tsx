@@ -1453,16 +1453,29 @@ function AreaMenu({ onSelect }: { onSelect: (area: AreaId) => void }) {
 }
 
 // Sistema de gestión alternativo (repo juanreyesr/centrodecapacitacioninternacional):
-// mismo proyecto de Supabase, así que se entra con el mismo correo y contraseña.
+// mismo proyecto de Supabase. El enlace lleva el token de la sesión abierta aquí
+// (#entrada=…); el Centro lo valida, lo cambia por una sesión propia y lo borra de la URL,
+// así se entra directo al panel sin volver a escribir la contraseña.
 const URL_CENTRO_CAPACITACION =
   process.env.NEXT_PUBLIC_CCI_URL ?? "https://centrodecapacitacioninternacional.vercel.app";
 
 function EnlaceCentroCapacitacion({ indice }: { indice: number }) {
+  const [token, setToken] = useState("");
+
+  useEffect(() => {
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    void supabase.auth.getSession().then(({ data }) => setToken(data.session?.access_token ?? ""));
+    const { data } = supabase.auth.onAuthStateChange((_evento, sesion) => setToken(sesion?.access_token ?? ""));
+    return () => data.subscription.unsubscribe();
+  }, []);
+
   return (
     <a
       className="rise group relative flex flex-col items-start gap-5 overflow-hidden border border-amber-200/15 bg-white/8 p-6 text-left backdrop-blur-xl transition hover:border-amber-200/35 hover:bg-white/12"
-      href={`${URL_CENTRO_CAPACITACION}/admin`}
-      rel="noopener"
+      href={`${URL_CENTRO_CAPACITACION}/admin${token ? `#entrada=${encodeURIComponent(token)}` : ""}`}
+      referrerPolicy="no-referrer"
+      rel="noopener noreferrer"
       style={{ "--i": indice } as React.CSSProperties}
       target="_blank"
     >
@@ -1479,7 +1492,7 @@ function EnlaceCentroCapacitacion({ indice }: { indice: number }) {
           <ExternalLink className="h-4 w-4 text-slate-500 transition group-hover:text-amber-100" />
         </span>
         <span className="mt-1.5 block text-sm leading-6 text-slate-400">
-          Sistema de gestión alterno: cursos, maestros, inscripciones y acceso al aula. Se abre en otra pestaña.
+          Sistema de gestión alterno: cursos, maestros, inscripciones y acceso al aula. Entra directo con tu sesión, en otra pestaña.
         </span>
       </span>
     </a>
