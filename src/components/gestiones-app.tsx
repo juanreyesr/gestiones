@@ -17,6 +17,8 @@ import {
   ClipboardCheck,
   ClipboardList,
   Download,
+  ExternalLink,
+  Globe,
   GraduationCap,
   HeartPulse,
   Home,
@@ -1445,7 +1447,42 @@ function AreaMenu({ onSelect }: { onSelect: (area: AreaId) => void }) {
           </button>
         );
       })}
+      <EnlaceCentroCapacitacion indice={AREAS.length} />
     </div>
+  );
+}
+
+// Sistema de gestión alternativo (repo juanreyesr/centrodecapacitacioninternacional):
+// mismo proyecto de Supabase, así que se entra con el mismo correo y contraseña.
+const URL_CENTRO_CAPACITACION =
+  process.env.NEXT_PUBLIC_CCI_URL ?? "https://centrodecapacitacioninternacional.vercel.app";
+
+function EnlaceCentroCapacitacion({ indice }: { indice: number }) {
+  return (
+    <a
+      className="rise group relative flex flex-col items-start gap-5 overflow-hidden border border-amber-200/15 bg-white/8 p-6 text-left backdrop-blur-xl transition hover:border-amber-200/35 hover:bg-white/12"
+      href={`${URL_CENTRO_CAPACITACION}/admin`}
+      rel="noopener"
+      style={{ "--i": indice } as React.CSSProperties}
+      target="_blank"
+    >
+      <span
+        aria-hidden
+        className="pointer-events-none absolute -right-16 -top-16 h-40 w-40 rounded-full bg-amber-200/12 opacity-0 blur-2xl transition-opacity duration-500 group-hover:opacity-100"
+      />
+      <span className="relative flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-200/20 bg-amber-200/12 transition duration-300 group-hover:scale-105">
+        <Globe className="h-6 w-6 text-amber-100" />
+      </span>
+      <span className="relative">
+        <span className="flex items-center gap-1.5 text-lg font-semibold text-white">
+          Centro de Capacitación Internacional
+          <ExternalLink className="h-4 w-4 text-slate-500 transition group-hover:text-amber-100" />
+        </span>
+        <span className="mt-1.5 block text-sm leading-6 text-slate-400">
+          Sistema de gestión alterno: cursos, maestros, inscripciones y acceso al aula. Se abre en otra pestaña.
+        </span>
+      </span>
+    </a>
   );
 }
 
