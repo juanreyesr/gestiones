@@ -19,6 +19,7 @@ import {
   Download,
   ExternalLink,
   Globe,
+  Target,
   GraduationCap,
   HeartPulse,
   Home,
@@ -101,6 +102,7 @@ import { ConfirmDialog } from "./confirm-dialog";
 import { TelegramModal } from "./telegram-modal";
 import { useBloquearAtras } from "@/lib/use-bloquear-atras";
 import { ConfirmarPortada, pedirSalidaPortada } from "./confirmar-portada";
+import { URL_LEADS_UPANA } from "@/lib/leads-upana";
 import { CampoFecha } from "@/components/campo-fecha";
 
 const ALLOWED_EMAIL = "lic.juanreyesr@gmail.com";
@@ -1448,6 +1450,7 @@ function AreaMenu({ onSelect }: { onSelect: (area: AreaId) => void }) {
         );
       })}
       <EnlaceCentroCapacitacion indice={AREAS.length} />
+      <EnlaceLeadsUpana indice={AREAS.length + 1} />
     </div>
   );
 }
@@ -1493,6 +1496,39 @@ function EnlaceCentroCapacitacion({ indice }: { indice: number }) {
         </span>
         <span className="mt-1.5 block text-sm leading-6 text-slate-400">
           Sistema de gestión alterno: cursos, maestros, inscripciones y acceso al aula. Entra directo con tu sesión, en otra pestaña.
+        </span>
+      </span>
+    </a>
+  );
+}
+
+// UPANA Leads (repo juanreyesr/Leads-Upana): otro proyecto de Supabase, así que
+// su panel pide su propio inicio de sesión. Cada registro nuevo llega por
+// Telegram (aviso «leads_upana», /api/leads-upana/aviso).
+function EnlaceLeadsUpana({ indice }: { indice: number }) {
+  return (
+    <a
+      className="rise group relative flex flex-col items-start gap-5 overflow-hidden border border-sky-200/15 bg-white/8 p-6 text-left backdrop-blur-xl transition hover:border-sky-200/35 hover:bg-white/12"
+      href={`${URL_LEADS_UPANA}/admin/login`}
+      referrerPolicy="no-referrer"
+      rel="noopener noreferrer"
+      style={{ "--i": indice } as React.CSSProperties}
+      target="_blank"
+    >
+      <span
+        aria-hidden
+        className="pointer-events-none absolute -right-16 -top-16 h-40 w-40 rounded-full bg-sky-200/12 opacity-0 blur-2xl transition-opacity duration-500 group-hover:opacity-100"
+      />
+      <span className="relative flex h-12 w-12 items-center justify-center rounded-2xl border border-sky-200/20 bg-sky-200/12 transition duration-300 group-hover:scale-105">
+        <Target className="h-6 w-6 text-sky-100" />
+      </span>
+      <span className="relative">
+        <span className="flex items-center gap-1.5 text-lg font-semibold text-white">
+          UPANA Leads
+          <ExternalLink className="h-4 w-4 text-slate-500 transition group-hover:text-sky-100" />
+        </span>
+        <span className="mt-1.5 block text-sm leading-6 text-slate-400">
+          Área administrativa de interesados en Psicología: seguimiento, reportes e importación. Abre en otra pestaña.
         </span>
       </span>
     </a>

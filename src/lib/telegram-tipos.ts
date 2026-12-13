@@ -23,6 +23,7 @@ export type TipoNotificacion =
   | "datos_completados"
   | "datos_pendientes"
   | "cas_preinscripciones"
+  | "leads_upana"
   | "tests_ventas"
   | "tests_alertas"
   | "calendario_academico";
@@ -72,6 +73,11 @@ export const NOTIFICACIONES: { id: TipoNotificacion; etiqueta: string; porDefect
     porDefecto: true,
   },
   { id: "cas_preinscripciones", etiqueta: "CAS (Centro de Atención en Salud): nueva preinscripción de un estudiante desde el formulario público", porDefecto: true },
+  {
+    id: "leads_upana",
+    etiqueta: "UPANA Leads: nuevo interesado registrado en el formulario público (con botones para ver su ficha y escribirle por WhatsApp)",
+    porDefecto: true,
+  },
   { id: "tests_ventas", etiqueta: "Tests en línea: venta de un test o reevaluación (PayPal o tarjeta)", porDefecto: true },
   { id: "tests_alertas", etiqueta: "Tests en línea: alerta si alguien marca la pregunta de seguridad (riesgo)", porDefecto: true },
   {
