@@ -1502,14 +1502,52 @@ function EnlaceCentroCapacitacion({ indice }: { indice: number }) {
   );
 }
 
-// UPANA Leads (repo juanreyesr/Leads-Upana): otro proyecto de Supabase, así que
-// su panel pide su propio inicio de sesión. Cada registro nuevo llega por
-// Telegram (aviso «leads_upana», /api/leads-upana/aviso).
+// UPANA Leads (repo juanreyesr/Leads-Upana): otro proyecto de Supabase. Al
+// mostrar el menú se pide a /api/leads-upana/entrar un enlace mágico de un solo
+// uso (vence en ~1 h), así la tarjeta abre su panel ya con la sesión iniciada.
+// Tras usarlo, o cada 30 min, se pide otro. Sin la clave del proyecto en Vercel,
+// la tarjeta abre su inicio de sesión. Cada registro nuevo llega por Telegram
+// (aviso «leads_upana», /api/leads-upana/aviso).
 function EnlaceLeadsUpana({ indice }: { indice: number }) {
+  const login = `${URL_LEADS_UPANA}/admin/login`;
+  const [enlace, setEnlace] = useState(login);
+  const [vuelta, setVuelta] = useState(0);
+
+  useEffect(() => {
+    let vigente = true;
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    void (async () => {
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) return;
+      try {
+        const res = await fetch("/api/leads-upana/entrar", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        });
+        const json = (await res.json().catch(() => null)) as { url?: string } | null;
+        if (vigente && res.ok && json?.url?.startsWith("https://")) setEnlace(json.url);
+      } catch {
+        // Sin red: queda el inicio de sesión.
+      }
+    })();
+    const renovar = setInterval(() => setVuelta((v) => v + 1), 30 * 60_000);
+    return () => {
+      vigente = false;
+      clearInterval(renovar);
+    };
+  }, [vuelta]);
+
   return (
     <a
       className="rise group relative flex flex-col items-start gap-5 overflow-hidden border border-sky-200/15 bg-white/8 p-6 text-left backdrop-blur-xl transition hover:border-sky-200/35 hover:bg-white/12"
-      href={`${URL_LEADS_UPANA}/admin/login`}
+      href={enlace}
+      onClick={() => {
+        // El enlace es de un solo uso: se pide uno nuevo para la próxima vez.
+        setTimeout(() => setVuelta((v) => v + 1), 1500);
+      }}
       referrerPolicy="no-referrer"
       rel="noopener noreferrer"
       style={{ "--i": indice } as React.CSSProperties}
@@ -1528,7 +1566,7 @@ function EnlaceLeadsUpana({ indice }: { indice: number }) {
           <ExternalLink className="h-4 w-4 text-slate-500 transition group-hover:text-sky-100" />
         </span>
         <span className="mt-1.5 block text-sm leading-6 text-slate-400">
-          Área administrativa de interesados en Psicología: seguimiento, reportes e importación. Abre en otra pestaña.
+          Área administrativa de interesados en Psicología: seguimiento, reportes e importación. Entra directo, en otra pestaña.
         </span>
       </span>
     </a>

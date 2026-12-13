@@ -9,7 +9,7 @@ const OWNER_EMAIL = "lic.juanreyesr@gmail.com";
  */
 export async function requireOwner(
   request: Request,
-): Promise<{ ok: true; ownerId: string } | { ok: false; status: number; error: string }> {
+): Promise<{ ok: true; ownerId: string; email: string } | { ok: false; status: number; error: string }> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) {
@@ -28,7 +28,7 @@ export async function requireOwner(
     return { ok: false, status: 401, error: "No autorizado." };
   }
 
-  return { ok: true, ownerId: data.user.id };
+  return { ok: true, ownerId: data.user.id, email: data.user.email };
 }
 
 /**
