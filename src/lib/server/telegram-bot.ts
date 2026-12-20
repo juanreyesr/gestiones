@@ -4,6 +4,7 @@ import { botonesRechazo, tokenCita, urlConfirmarPorWhatsApp } from "./cita-publi
 import { deshacerReserva, deshacerSolicitud } from "./deshacer-solicitudes";
 import { buscarPacienteParaMensaje, enviarTarjetaMensaje, pedidoMensajePaciente } from "./telegram-mensaje-paciente";
 import { buscarCitaParaConfirmar, enviarConfirmacionCita, pedidoDeConfirmacion } from "./telegram-confirmar-cita";
+import { lineaRegreso, reactivarPacienteDeCita, textoReactivado } from "./pacientes-inactivos";
 import { botonAvisoCancelacion, buscarCitaParaCancelar, enviarTarjetaCancelar, pedidoDeCancelacion } from "./telegram-cancelar-cita";
 import { buscarCoincidencia, type Coincidencia } from "@/lib/clinica/coincidencias";
 import { enlaceWhatsApp, textoRecordatorioCita } from "@/lib/clinica/recordatorio";
@@ -465,6 +466,7 @@ function textoAyuda() {
 
 type RawCita = {
   id: string;
+  paciente_id?: string | null;
   inicio: string;
   estado: string;
   modalidad: string | null;
@@ -477,7 +479,7 @@ type RawCita = {
 async function citasEntre(admin: SupabaseClient, desdeIso: string, hastaIso: string) {
   const { data } = await admin
     .from("gestionesjj_citas")
-    .select("id,inicio,estado,modalidad,motivo,contacto_nombre,contacto_telefono,gestionesjj_pacientes(nombre,telefono,pais,zona_horaria)")
+    .select("id,paciente_id,inicio,estado,modalidad,motivo,contacto_nombre,contacto_telefono,gestionesjj_pacientes(nombre,telefono,pais,zona_horaria)")
     .gte("inicio", desdeIso)
     .lt("inicio", hastaIso)
     .in("estado", ["pendiente", "confirmada"])
@@ -678,6 +680,8 @@ export async function enviarRecordatoriosCitas(admin: SupabaseClient, config: Te
       `⏰ <b>Cita en ${minutos} min</b> — ${esc(hora(cita.inicio))}`,
       `👤 ${esc(nombreCita(cita))}${cita.modalidad === "virtual" ? " · 💻 virtual" : ""}${cita.estado === "pendiente" ? " · <i>por confirmar</i>" : ""}`,
       lineaPaisCita(cita),
+      // Paciente que vuelve después de 3 meses o más sin sesión.
+      await lineaRegreso(admin, cita.paciente_id ?? null, cita.inicio).catch(() => null),
       cita.motivo ? `📝 ${esc(recortar(cita.motivo, 300))}` : null,
     ]
       .filter((linea) => linea !== null)
@@ -1105,6 +1109,40 @@ async function procesarCallbackCita(
   ]);
 }
 
+/** «🛑 Cancelar este seguimiento» / «↩️ Deshacer» en el aviso de evaluación pendiente. */
+async function procesarCallbackSeguimiento(
+  admin: SupabaseClient,
+  chatId: number,
+  messageId: number,
+  activar: boolean,
+  id: string,
+  textoActual: string,
+  responder: (text: string) => Promise<unknown>,
+) {
+  const { data } = await admin
+    .from("gestionesjj_evaluacion_seguimientos")
+    .update(activar ? { activo: true, intentos: 0, error: null } : { activo: false, pendiente_evaluacion_id: null, pendiente_tipo: null })
+    .eq("id", id)
+    .select("id");
+  if (!data?.length) {
+    await responder("Ese seguimiento ya no existe.");
+    return;
+  }
+  await responder(activar ? "Seguimiento reactivado." : "Seguimiento cancelado.");
+  // El texto original del aviso, sin la marca de un cambio anterior.
+  const base = esc(textoActual.split("\n\n🛑")[0].split("\n\n↩️")[0]);
+  await editarMensaje(
+    chatId,
+    messageId,
+    activar
+      ? `${base}\n\n↩️ <i>Deshecho: el seguimiento sigue activo.</i>`
+      : `${base}\n\n🛑 <b>Seguimiento cancelado</b>: ya no te llegarán recordatorios de esta evaluación. Puedes reactivarlo en su expediente.`,
+    activar
+      ? [[{ text: "🛑 Cancelar este seguimiento", callback_data: `seg:no:${id}` }]]
+      : [[{ text: "↩️ Deshacer", callback_data: `seg:si:${id}` }]],
+  );
+}
+
 async function guardarNotaCancelacion(admin: SupabaseClient, citaId: string, texto: string) {
   const { data } = await admin
     .from("gestionesjj_citas")
@@ -1419,10 +1457,12 @@ async function procesarCallback(admin: SupabaseClient, query: CallbackQuery) {
       const confirmar: BotonInline[][] = token
         ? [[{ text: "📲 Confirmarle la cita por WhatsApp", url: urlConfirmarPorWhatsApp(token) }]]
         : [];
+      // Paciente inactivo que vuelve: pasa a activo y se avisa cuánto tiempo pasó.
+      const reactivado = citaId ? await reactivarPacienteDeCita(admin, citaId as string).catch(() => null) : null;
       await editarMensaje(
         chatId,
         messageId,
-        `${base}\n\n✅ <b>Aprobada</b>${paciente ? ` en el expediente de ${esc(paciente.nombre)}` : " — paciente nuevo creado"}. Ya está en tu agenda.`,
+        `${base}\n\n✅ <b>Aprobada</b>${paciente ? ` en el expediente de ${esc(paciente.nombre)}` : " — paciente nuevo creado"}. Ya está en tu agenda.${reactivado ? `\n\n${textoReactivado(reactivado)}` : ""}`,
         [...confirmar, ...ubicacion, botonDeshacerSolicitud(id)],
       );
       if (citaId) {
@@ -1486,6 +1526,11 @@ async function procesarCallback(admin: SupabaseClient, query: CallbackQuery) {
     const resultado = await resolverReserva(admin, config.ownerId, id, accionReserva, { config });
     await responder((resultado.ok ? resultado.mensaje : resultado.error).slice(0, 190));
     if (!resultado.ok) await enviarMensaje(chatId, `⚠️ ${esc(resultado.error)}`, { responderA: messageId });
+    return;
+  }
+
+  if (ambito === "seg" && id && (accion === "no" || accion === "si")) {
+    await procesarCallbackSeguimiento(admin, chatId, messageId, accion === "si", id, query.message?.text ?? "", responder);
     return;
   }
 

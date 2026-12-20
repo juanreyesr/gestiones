@@ -8,6 +8,7 @@ import { construirResumenDiario } from "@/lib/server/telegram-bot";
 import { getSupabaseAdmin } from "@/lib/server/supabase-admin";
 import { avisoCalendarioAcademico, resumenSemanalCalendario } from "@/lib/calendario-academico";
 import { cargarEventosAcademicos } from "@/lib/server/calendario-academico";
+import { marcarPacientesInactivos, textoInactivados } from "@/lib/server/pacientes-inactivos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,6 +38,9 @@ export async function GET(request: Request) {
     .from("gestionesjj_telegram_hilos")
     .delete()
     .lt("created_at", new Date(Date.now() - 90 * 86_400_000).toISOString());
+
+  // 3 meses sin sesión ni cita próxima: paciente inactivo (aunque Telegram no esté vinculado).
+  const inactivos = await marcarPacientesInactivos(admin).catch(() => ({ inactivados: [], seguimientos: 0 }));
 
   if (!config?.chatId) return NextResponse.json({ status: "sin_vincular" });
   if (config.ultimoResumen === hoy) return NextResponse.json({ status: "ya_enviado" });
@@ -111,6 +115,11 @@ export async function GET(request: Request) {
   }
 
   // Día 1 de cada mes: recordatorio para descargar el respaldo completo de datos.
+  if (config.preferencias.pacientes_inactivos && inactivos.inactivados.length) {
+    const res = await enviarMensaje(config.chatId, textoInactivados(inactivos.inactivados, inactivos.seguimientos));
+    if (res.ok) enviados.push("pacientes_inactivos");
+  }
+
   if (config.preferencias.respaldo_mensual && hoy.endsWith("-01")) {
     const res = await enviarMensaje(
       config.chatId,

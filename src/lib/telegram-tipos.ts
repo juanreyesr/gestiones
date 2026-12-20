@@ -5,6 +5,7 @@ export type TipoNotificacion =
   | "reservas_google"
   | "citas_recordatorio"
   | "citas_canceladas"
+  | "pacientes_inactivos"
   | "google_recordatorio"
   | "supervision_recordatorio"
   | "control_revision_avisos"
@@ -83,6 +84,11 @@ export const NOTIFICACIONES: { id: TipoNotificacion; etiqueta: string; porDefect
   {
     id: "calendario_academico",
     etiqueta: "Calendario académico (Coordinación): resumen de la semana cada lunes, aviso una semana antes y el mismo día de clases, evaluaciones, ingreso de notas y límites (7:00 a. m.)",
+    porDefecto: true,
+  },
+  {
+    id: "pacientes_inactivos",
+    etiqueta: "Pacientes que pasan a inactivos (3 meses sin sesión, 7:00 a. m.) y los que regresan al aprobarles una cita",
     porDefecto: true,
   },
   { id: "resumen_diario", etiqueta: "Resumen diario (7:00 a. m.)", porDefecto: true },

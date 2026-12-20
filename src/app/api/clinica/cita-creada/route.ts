@@ -1,6 +1,9 @@
 import { after, NextResponse } from "next/server";
 import { requireOwner } from "@/lib/server/auth";
 import { avisarDatosPendientesDeCitaNueva } from "@/lib/server/datos-pendientes";
+import { reactivarPacienteDeCita, textoReactivado } from "@/lib/server/pacientes-inactivos";
+import { getSupabaseAdmin } from "@/lib/server/supabase-admin";
+import { notificar } from "@/lib/server/telegram";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,6 +14,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * El panel avisa que creó o aprobó una cita: si es de hoy (o de mañana y ya
  * pasó el aviso de las 7:00 a. m.) y el paciente no ha llenado su hoja de
  * datos o no firmó el consentimiento, llega el aviso por Telegram de inmediato.
+ * Si el paciente estaba inactivo, vuelve a activo y se responde (y avisa por
+ * Telegram) cuánto tiempo pasó desde su última sesión.
  */
 export async function POST(request: Request) {
   const auth = await requireOwner(request);
@@ -18,6 +23,11 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as { citaId?: string } | null;
   if (!body?.citaId || !UUID_RE.test(body.citaId)) return NextResponse.json({ error: "Cita no válida." }, { status: 400 });
   const citaId = body.citaId;
-  after(() => avisarDatosPendientesDeCitaNueva(citaId).catch(() => undefined));
-  return NextResponse.json({ ok: true });
+  const admin = getSupabaseAdmin();
+  const reactivado = admin ? await reactivarPacienteDeCita(admin, citaId).catch(() => null) : null;
+  after(async () => {
+    if (reactivado) await notificar("pacientes_inactivos", textoReactivado(reactivado));
+    await avisarDatosPendientesDeCitaNueva(citaId).catch(() => undefined);
+  });
+  return NextResponse.json({ ok: true, reactivado: reactivado ? textoReactivado(reactivado, false) : null });
 }

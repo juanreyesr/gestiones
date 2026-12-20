@@ -101,16 +101,17 @@ export async function contarSolicitudesPendientes() {
 
 export async function aprobarSolicitud(solicitudId: string, pacienteId: string | null) {
   const supabase = getSupabaseClient();
-  if (!supabase) return { citaId: null as string | null, error: "Faltan las variables de Supabase." };
+  if (!supabase) return { citaId: null as string | null, error: "Faltan las variables de Supabase.", reactivado: null as string | null };
 
   const { data, error } = await supabase.rpc("gestionesjj_aprobar_solicitud", {
     p_solicitud_id: solicitudId,
     p_paciente_id: pacienteId,
   });
 
-  if (error) return { citaId: null as string | null, error: error.message };
-  avisarCitaNueva(data as string | null);
-  return { citaId: (data as string | null) ?? null, error: null };
+  if (error) return { citaId: null as string | null, error: error.message, reactivado: null as string | null };
+  // Si el paciente estaba inactivo, vuelve a activo: el aviso dice cuánto tiempo pasó.
+  const reactivado = await avisarCitaNueva(data as string | null);
+  return { citaId: (data as string | null) ?? null, error: null, reactivado };
 }
 
 export async function rechazarSolicitud(solicitudId: string) {

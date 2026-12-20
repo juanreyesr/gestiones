@@ -21,7 +21,7 @@ function AprobarModal({
   pacientes,
   solicitud,
 }: {
-  onAprobada: () => void;
+  onAprobada: (reactivado: string | null) => void;
   onClose: () => void;
   pacientes: PacienteRow[];
   solicitud: SolicitudRow;
@@ -56,14 +56,14 @@ function AprobarModal({
     }
     setSaving(true);
     setError("");
-    const { citaId, error: err } = await aprobarSolicitud(solicitud.id, modo === "existente" ? pacienteId : null);
+    const { citaId, error: err, reactivado } = await aprobarSolicitud(solicitud.id, modo === "existente" ? pacienteId : null);
     setSaving(false);
     if (err || !citaId) {
       setError(err ?? "No se pudo aprobar la solicitud.");
       return;
     }
     void syncCitaConGoogle(citaId, "create");
-    onAprobada();
+    onAprobada(reactivado);
   };
 
   return (
@@ -138,9 +138,13 @@ function AprobarModal({
                       {sugeridos.map((paciente) => (
                         <option key={paciente.id} value={paciente.id}>
                           {paciente.nombre}
+                          {paciente.estado === "inactivo" ? " (inactivo)" : ""}
                         </option>
                       ))}
                     </select>
+                    {pacientes.find((paciente) => paciente.id === pacienteId)?.estado === "inactivo" ? (
+                      <span className="text-xs text-amber-200">♻️ Está como inactivo: al aprobar vuelve a activo y te digo cuánto tiempo pasó.</span>
+                    ) : null}
                   </span>
                 ) : null}
               </span>
@@ -390,8 +394,9 @@ export function SolicitudesView({
 
       {aprobando ? (
         <AprobarModal
-          onAprobada={() => {
+          onAprobada={(reactivado) => {
             setAprobando(null);
+            setAviso(reactivado ?? "");
             void cargar();
             onCambio();
           }}
