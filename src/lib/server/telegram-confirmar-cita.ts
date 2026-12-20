@@ -43,6 +43,10 @@ export async function enviarConfirmacionCita(admin: SupabaseClient, chatId: numb
     botones: [
       [{ text: "📲 Confirmarle la cita por WhatsApp", url: urlConfirmarPorWhatsApp(token) }],
       [{ text: "📅 Ver la página de la cita", url: urlPaginaCita(token) }],
+      // Si el paciente avisa que no puede venir: se cancela aquí mismo y llega el aviso por WhatsApp.
+      ...(cita.estado === "pendiente" || cita.estado === "confirmada"
+        ? [[{ text: "❌ Cancelar esta cita", callback_data: `cita:ca:${cita.id}` }]]
+        : []),
     ],
   });
 }
