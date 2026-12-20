@@ -70,8 +70,24 @@ export async function procesarSeguimientos(admin: SupabaseClient, config: Telegr
     .eq("activo", true)
     .lt("intentos", MAX_INTENTOS_SEGUIMIENTO)
     .or(`pendiente_evaluacion_id.not.is.null,proxima_fecha.lte.${hoy}`);
-  const vencidos = (data ?? []) as Seguimiento[];
+  let vencidos = (data ?? []) as Seguimiento[];
   const resultado = { nuevos: 0, recordatorios: 0, avisados: 0, errores: 0 };
+
+  // Paciente inactivo o dado de alta: su seguimiento se pausa en vez de avisar.
+  if (vencidos.length) {
+    const { data: pacientes } = await admin
+      .from("gestionesjj_pacientes")
+      .select("id,estado")
+      .in("id", [...new Set(vencidos.map((s) => s.paciente_id))]);
+    const fuera = new Set(((pacientes ?? []) as { id: string; estado: string }[]).filter((p) => p.estado !== "activo").map((p) => p.id));
+    if (fuera.size) {
+      await admin
+        .from("gestionesjj_evaluacion_seguimientos")
+        .update({ activo: false, pendiente_evaluacion_id: null, pendiente_tipo: null })
+        .in("id", vencidos.filter((s) => fuera.has(s.paciente_id)).map((s) => s.id));
+      vencidos = vencidos.filter((s) => !fuera.has(s.paciente_id));
+    }
+  }
 
   for (const s of vencidos) {
     let evaluacionId = s.pendiente_evaluacion_id;
@@ -186,6 +202,7 @@ export async function procesarSeguimientos(admin: SupabaseClient, config: Telegr
       botones: [
         [{ text: "📲 Enviar por WhatsApp", url: enlaceWhatsApp(telefono, mensaje, paciente.pais) }],
         [{ text: "🔗 Ver el test", url }],
+        [{ text: "🛑 Cancelar este seguimiento", callback_data: `seg:no:${s.id}` }],
       ],
     });
     if (!res.ok) {
