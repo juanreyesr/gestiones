@@ -7,6 +7,7 @@ import { buscarCitaParaConfirmar, enviarConfirmacionCita, pedidoDeConfirmacion }
 import { lineaRegreso, reactivarPacienteDeCita, textoReactivado } from "./pacientes-inactivos";
 import { botonAvisoCancelacion, buscarCitaParaCancelar, enviarTarjetaCancelar, pedidoDeCancelacion } from "./telegram-cancelar-cita";
 import { buscarCoincidencia, type Coincidencia } from "@/lib/clinica/coincidencias";
+import { aplicarZonaDeSolicitud, conZonaSolicitud } from "@/lib/clinica/zona-solicitud";
 import { enlaceWhatsApp, textoRecordatorioCita } from "@/lib/clinica/recordatorio";
 import { recordatorioConUbicacion, type UbicacionConsultorio } from "@/lib/clinica/ubicacion";
 import { mismaHoraQueConsultorio, nombreZona, PAIS_POR_DEFECTO, paisDe, paisPorCodigo, zonaDe } from "@/lib/paises";
@@ -926,6 +927,8 @@ type RawSolicitud = {
   dar_seguimiento: boolean;
   modalidad?: string | null;
   necesita_ubicacion?: boolean | null;
+  /** Zona que eligió en /agendar (migración 082; se lee aparte con conZonaSolicitud). */
+  zona_horaria?: string | null;
 };
 
 export const COLUMNAS_SOLICITUD =
@@ -938,6 +941,17 @@ export async function botonesUbicacionSolicitud(admin: SupabaseClient, sol: { no
   return boton ? [[boton]] : [];
 }
 
+/** "🌎 Su hora: 9:00 a. m. (Estados Unidos, Centro…)" si agendó desde otra zona (null si no). */
+function lineaZonaSolicitud(inicio: string, zona?: string | null) {
+  if (!zona || mismaHoraQueConsultorio(zona, inicio)) return null;
+  try {
+    const suHora = new Intl.DateTimeFormat("es-GT", { timeZone: zona, weekday: "short", hour: "numeric", minute: "2-digit" }).format(new Date(inicio));
+    return `🌎 Su hora: ${esc(suHora)} (${esc(nombreZona(zona))})`;
+  } catch {
+    return null;
+  }
+}
+
 export function textoSolicitudCita(sol: Omit<RawSolicitud, "id" | "estado">, coincidencia?: Coincidencia | null) {
   const etiquetas = [
     sol.ya_es_paciente ? "ya es paciente" : null,
@@ -947,6 +961,7 @@ export function textoSolicitudCita(sol: Omit<RawSolicitud, "id" | "estado">, coi
     "🩺 <b>Nueva solicitud de cita</b>",
     `<b>${esc(sol.nombre)}</b>${etiquetas.length ? ` (${etiquetas.join(", ")})` : ""}`,
     `📅 ${esc(fechaHora(sol.inicio))}`,
+    lineaZonaSolicitud(sol.inicio, sol.zona_horaria),
     lineaModalidad(sol.modalidad),
     `📞 ${esc(sol.telefono)}${sol.email ? ` · ${esc(sol.email)}` : ""}`,
     sol.necesita_ubicacion ? "📍 <b>Solicitó la ubicación</b> — envíasela con el botón de abajo." : null,
@@ -1417,11 +1432,12 @@ async function procesarCallback(admin: SupabaseClient, query: CallbackQuery) {
   }
 
   if (ambito === "sol" && id) {
-    const { data: sol } = await admin
+    const { data: solBase } = await admin
       .from("gestionesjj_solicitudes_cita")
       .select(COLUMNAS_SOLICITUD)
       .eq("id", id)
       .maybeSingle();
+    const sol = solBase ? await conZonaSolicitud(admin, id, solBase) : null;
     if (!sol) {
       await responder("La solicitud ya no existe.");
       await editarMensaje(chatId, messageId, "🩺 Esta solicitud ya no existe.");
@@ -1451,6 +1467,8 @@ async function procesarCallback(admin: SupabaseClient, query: CallbackQuery) {
         return;
       }
       await responder("Cita aprobada.");
+      // La zona horaria que eligió al agendar pasa al expediente (si no tenía una).
+      await aplicarZonaDeSolicitud(admin, id);
       // Boton para confirmarle la cita al paciente por WhatsApp (el mensaje se
       // arma al tocarlo, con enlace para agregarla a su calendario).
       const token = citaId ? tokenCita(citaId as string) : null;

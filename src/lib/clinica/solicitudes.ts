@@ -1,6 +1,7 @@
 import { getSupabaseClient } from "@/lib/supabase";
 import { avisarCitaNueva } from "./aviso-cita-nueva";
 import type { SolicitudEstado, SolicitudRow } from "./types";
+import { aplicarZonaDeSolicitud } from "./zona-solicitud";
 
 type RawSolicitud = {
   id: string;
@@ -109,6 +110,8 @@ export async function aprobarSolicitud(solicitudId: string, pacienteId: string |
   });
 
   if (error) return { citaId: null as string | null, error: error.message, reactivado: null as string | null };
+  // La zona horaria que eligió al agendar pasa al expediente (si no tenía una).
+  await aplicarZonaDeSolicitud(supabase, solicitudId);
   // Si el paciente estaba inactivo, vuelve a activo: el aviso dice cuánto tiempo pasó.
   const reactivado = await avisarCitaNueva(data as string | null);
   return { citaId: (data as string | null) ?? null, error: null, reactivado };

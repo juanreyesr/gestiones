@@ -1,3 +1,4 @@
+import { conZonaSolicitud } from "@/lib/clinica/zona-solicitud";
 import { instrumentoPorId } from "@/lib/evaluaciones/instrumentos";
 import { getSupabaseAdmin } from "./supabase-admin";
 import { appUrl, esc, isTelegramConfigured, notificar, recortar } from "./telegram";
@@ -22,12 +23,14 @@ import {
 export async function avisarSolicitudCita(solicitudId: string) {
   const admin = getSupabaseAdmin();
   if (!isTelegramConfigured() || !admin) return;
-  const { data: sol } = await admin
+  const { data: solBase } = await admin
     .from("gestionesjj_solicitudes_cita")
     .select(COLUMNAS_SOLICITUD)
     .eq("id", solicitudId)
     .maybeSingle();
-  if (!sol) return;
+  if (!solBase) return;
+  // Con la zona que eligió al agendar, el aviso muestra también su hora.
+  const sol = await conZonaSolicitud(admin, solicitudId, solBase);
   const coincidencia = buscarCoincidencia(await pacientesComparables(admin), sol);
   await notificar("citas_solicitudes", textoSolicitudCita(sol, coincidencia), {
     botones: botonesSolicitudCita(solicitudId, coincidencia, await botonesUbicacionSolicitud(admin, sol)),
