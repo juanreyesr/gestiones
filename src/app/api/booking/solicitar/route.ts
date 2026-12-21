@@ -24,6 +24,7 @@ export async function POST(request: Request) {
     darSeguimiento?: boolean;
     modalidad?: string | null;
     necesitaUbicacion?: boolean;
+    zonaHoraria?: string | null;
     empresa?: string; // honeypot: las personas nunca lo llenan
   } | null;
 
@@ -53,7 +54,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Ese horario ya no está disponible. Por favor elija otro." }, { status: 409 });
   }
 
-  const { data, error } = await supabase.rpc("gestionesjj_public_solicitar_cita", {
+  const parametros = {
     p_nombre: body.nombre,
     p_telefono: body.telefono,
     p_email: body.email ?? null,
@@ -65,7 +66,17 @@ export async function POST(request: Request) {
     p_dar_seguimiento: body.darSeguimiento ?? false,
     p_modalidad: body.modalidad === "presencial" || body.modalidad === "virtual" ? body.modalidad : null,
     p_necesita_ubicacion: body.modalidad === "presencial" && body.necesitaUbicacion === true,
-  });
+  };
+  // Zona horaria que eligió el paciente (se valida; si no sirve, no se envía).
+  const zona = zonaValida(body.zonaHoraria);
+  let { data, error } = await supabase.rpc(
+    "gestionesjj_public_solicitar_cita",
+    zona ? { ...parametros, p_zona_horaria: zona } : parametros,
+  );
+  // Sin la migración 082 la RPC aún no tiene p_zona_horaria: se pide sin ella.
+  if (error && zona && error.code === "PGRST202") {
+    ({ data, error } = await supabase.rpc("gestionesjj_public_solicitar_cita", parametros));
+  }
 
   if (error) {
     // Los mensajes de la RPC ya vienen en espanol y son seguros de mostrar.
@@ -96,4 +107,15 @@ async function ocupadoEnGoogle(supabase: NonNullable<ReturnType<typeof getSupaba
   if (error) return false; // si Google falla no se bloquea el agendamiento
   const fin = new Date(slot.fin).getTime();
   return busy.some((b) => new Date(b.inicio).getTime() < fin && inicio.getTime() < new Date(b.fin).getTime());
+}
+
+/** Zona IANA válida (p. ej. "America/Chicago") o null. */
+function zonaValida(zona: unknown) {
+  if (typeof zona !== "string" || zona.length > 64 || !/^[A-Za-z_]+(\/[A-Za-z_+-]+)+$/.test(zona)) return null;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zona });
+    return zona;
+  } catch {
+    return null;
+  }
 }

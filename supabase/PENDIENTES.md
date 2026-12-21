@@ -10,7 +10,7 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
   computadora y aprobar cada ventana de Supabase.
 
 ## Pendientes
-Ninguna por ahora.
+- `082_gestionesjj_solicitudes_zona_horaria.sql` — guarda la zona horaria que el paciente eligió en `/agendar` (columna en `gestionesjj_solicitudes_cita` y parámetro `p_zona_horaria` en `gestionesjj_public_solicitar_cita`). Sin ella todo funciona igual, solo que la zona no se guarda y se sigue deduciendo del teléfono.
 
 ## Aplicadas
 | Migración | Fecha | Verificación |
