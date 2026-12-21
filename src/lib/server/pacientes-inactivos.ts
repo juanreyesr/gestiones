@@ -114,6 +114,16 @@ export async function lineaRegreso(admin: SupabaseClient, pacienteId: string | n
 
 export type Inactivado = { id: string; nombre: string; ultima: string | null };
 
+type Lectura = { data: unknown; error: unknown; count: number | null };
+const sinInactivaciones = () => ({ inactivados: [] as Inactivado[], seguimientos: 0 });
+
+function lecturaCompleta(resultado: Lectura, origen: string): resultado is Lectura & { data: unknown[] } {
+  if (!resultado.error && Array.isArray(resultado.data) && resultado.count === resultado.data.length) return true;
+  // El origen es una etiqueta fija: no registrar datos o errores de pacientes.
+  console.warn(`[pacientes-inactivos] Revisión omitida: lectura incompleta (${origen}).`);
+  return false;
+}
+
 /**
  * Pasa a «inactivo» a los pacientes activos sin sesión en los últimos 3 meses
  * (ni cita próxima, ni expediente creado en ese tiempo) y pausa sus
@@ -121,13 +131,14 @@ export type Inactivado = { id: string; nombre: string; ultima: string | null };
  */
 export async function marcarPacientesInactivos(admin: SupabaseClient, ahora = new Date()) {
   const limite = new Date(ahora.getTime() - DIAS_INACTIVIDAD * DIA_MS).toISOString();
-  const { data: activos } = await admin
+  const activos = await admin
     .from("gestionesjj_pacientes")
-    .select("id,nombre,created_at")
+    .select("id,nombre,created_at", { count: "exact" })
     .eq("estado", "activo")
     .lt("created_at", limite)
     .limit(5000);
-  const candidatos = (activos ?? []) as { id: string; nombre: string; created_at: string }[];
+  if (!lecturaCompleta(activos, "pacientes_activos")) return sinInactivaciones();
+  const candidatos = activos.data as { id: string; nombre: string; created_at: string }[];
   if (!candidatos.length) return { inactivados: [] as Inactivado[], seguimientos: 0 };
 
   const ids = candidatos.map((p) => p.id);
@@ -141,20 +152,25 @@ export async function marcarPacientesInactivos(admin: SupabaseClient, ahora = ne
   // Por lotes, para no pasar el límite de longitud de la URL.
   for (let i = 0; i < ids.length; i += 150) {
     const lote = ids.slice(i, i + 150);
-    const [{ data: citas }, { data: proximas }, { data: sesiones }] = await Promise.all([
-      admin.from("gestionesjj_citas").select("paciente_id,inicio").in("paciente_id", lote).eq("estado", "completada").limit(20000),
+    const [citas, proximas, sesiones] = await Promise.all([
+      admin.from("gestionesjj_citas").select("paciente_id,inicio", { count: "exact" }).in("paciente_id", lote).eq("estado", "completada").limit(20000),
       admin
         .from("gestionesjj_citas")
-        .select("paciente_id")
+        .select("paciente_id", { count: "exact" })
         .in("paciente_id", lote)
         .in("estado", ["pendiente", "confirmada"])
         .gte("inicio", limite)
         .limit(5000),
-      admin.from("gestionesjj_sesiones").select("paciente_id,iniciada_at").in("paciente_id", lote).limit(20000),
+      admin.from("gestionesjj_sesiones").select("paciente_id,iniciada_at", { count: "exact" }).in("paciente_id", lote).limit(20000),
     ]);
-    for (const c of (citas ?? []) as { paciente_id: string; inicio: string }[]) anotar(c.paciente_id, c.inicio);
-    for (const s of (sesiones ?? []) as { paciente_id: string; iniciada_at: string }[]) anotar(s.paciente_id, s.iniciada_at);
-    for (const c of (proximas ?? []) as { paciente_id: string }[]) recientes.add(c.paciente_id);
+    // Validar todos los lotes antes de la primera escritura. Un fallo o un
+    // límite de filas no equivale a ausencia de actividad.
+    if (!lecturaCompleta(citas, "citas_completadas") ||
+        !lecturaCompleta(proximas, "citas_proximas") ||
+        !lecturaCompleta(sesiones, "sesiones")) return sinInactivaciones();
+    for (const c of citas.data as { paciente_id: string; inicio: string }[]) anotar(c.paciente_id, c.inicio);
+    for (const s of sesiones.data as { paciente_id: string; iniciada_at: string }[]) anotar(s.paciente_id, s.iniciada_at);
+    for (const c of proximas.data as { paciente_id: string }[]) recientes.add(c.paciente_id);
   }
 
   const inactivar = candidatos.filter((p) => {
