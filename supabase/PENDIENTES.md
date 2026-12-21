@@ -10,7 +10,7 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
   computadora y aprobar cada ventana de Supabase.
 
 ## Pendientes
-- `082_gestionesjj_solicitudes_zona_horaria.sql` — guarda la zona horaria que el paciente eligió en `/agendar` (columna en `gestionesjj_solicitudes_cita` y parámetro `p_zona_horaria` en `gestionesjj_public_solicitar_cita`). Sin ella todo funciona igual, solo que la zona no se guarda y se sigue deduciendo del teléfono.
+Ninguna por ahora.
 
 ## Aplicadas
 | Migración | Fecha | Verificación |
@@ -35,3 +35,4 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
 | `079_gestionesjj_calendario_academico.sql` | 2026-12-08 | Aplicada por el propietario en el SQL Editor. Verificada por la API pública: la tabla `gestionesjj_calendario_academico` existe y `anon` recibe «permiso denegado» (una tabla inexistente da «Could not find the table»). El conteo de filas 2027 no se pudo revisar desde aquí (el conector de Supabase de esta sesión ve otro proyecto); la pestaña «Calendario académico» lo muestra. |
 | `080_limpieza_historial_cron.sql` | 2026-12-08 | Aplicada por Claude con aprobación del propietario. Antes: base de 560 MB (límite Free: 500 MB) = historial de cron 215 MB (338 mil filas) + `net._http_response` 308 MB (2,911 filas, espacio sin recuperar); datos de los proyectos < 10 MB. Tras el TRUNCATE del historial y un `vacuum full net._http_response` manual: base de **39 MB**, pg_net 1.7 MB con sus 2,911 filas intactas; tarea `gestionesjj_limpieza_historial_cron` («17 3 * * *») activa; 23 tareas activas. La tarea `cci_chimaltenango_telegram_enlaces` (otro proyecto, misma base) corre cada 10 segundos y es la que más historial genera. |
 | `081_compactar_respuestas_pg_net.sql` | 2026-12-08 | Aplicada por Claude con aprobación del propietario. Tarea `gestionesjj_compactar_pg_net` («27 3 * * *», `vacuum full net._http_response`) activa; 24 tareas activas, 0 ejecuciones fallidas; base en 39 MB. |
+| `082_gestionesjj_solicitudes_zona_horaria.sql` | 2026-12-21 | Aplicada por el propietario en el SQL Editor. Verificada por la API pública: la columna `zona_horaria` existe (consultarla como `anon` da «permiso denegado», mientras que una columna inexistente da «does not exist»); la RPC `gestionesjj_public_solicitar_cita` acepta `p_zona_horaria` (sin consentimiento responde «Debe aceptar el consentimiento informado…», no «función no encontrada»), sin crear ninguna solicitud. |
