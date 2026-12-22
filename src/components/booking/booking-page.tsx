@@ -3,7 +3,7 @@
 import { CalendarCheck2, CalendarDays, ChevronLeft, Clock, Globe, Home, Send } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { COSTO_EXTRANJERO, COSTO_GUATEMALA, estaEnGuatemala } from "@/lib/clinica/costo-consulta";
+import { COSTO_EXTRANJERO, COSTO_GUATEMALA, estaEnGuatemala, MAX_AVISO_ZONA } from "@/lib/clinica/costo-consulta";
 import type { SlotPublico } from "@/lib/clinica/slots";
 import {
   mismaHoraQueConsultorio,
@@ -157,16 +157,70 @@ function SelectorZona({ zona, zonaNavegador, onCambiar }: { zona: string; zonaNa
   );
 }
 
+/** Zona de quien está fuera de Guatemala: no se cambia, solo se puede avisar que no es la correcta. */
+function ZonaFija({ aviso, onAvisar, zona }: { aviso: string; onAvisar: (lugar: string) => void; zona: string }) {
+  const [abierto, setAbierto] = useState(false);
+  const [lugar, setLugar] = useState(aviso);
+  const ahora = new Date().toISOString();
+  const guardar = () => {
+    onAvisar(lugar.trim());
+    setAbierto(false);
+  };
+
+  return (
+    <div className="rounded-lg border border-sky-100 bg-sky-50 p-3 text-sm text-sky-900" data-testid="zona-fija">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="flex items-start gap-2">
+          <Globe className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
+          <span>
+            Horarios en <b>tu hora local</b>: {nombreZona(zona)} (ahora son las {horaEn(ahora, zona)}).
+            {!mismaHoraQueConsultorio(zona, ahora) ? (
+              <span className="block text-xs text-sky-800/80">
+                El consultorio está en Guatemala (allá son las {horaEn(ahora, ZONA_CONSULTORIO)}).
+              </span>
+            ) : null}
+          </span>
+        </span>
+        {!abierto ? (
+          <button
+            className="text-xs font-semibold text-sky-700 underline underline-offset-2 hover:text-sky-900"
+            onClick={() => setAbierto(true)}
+            type="button"
+          >
+            {aviso ? "Editar aviso" : "¿No estás en esta zona? Avísanos"}
+          </button>
+        ) : null}
+      </div>
+      {abierto ? (
+        <div className="mt-3 grid gap-2">
+          <label className="grid gap-1">
+            <span className="text-xs font-semibold uppercase text-sky-800/70">¿En qué país o ciudad estás?</span>
+            <input className="field-light" maxLength={MAX_AVISO_ZONA} onChange={(event) => setLugar(event.target.value)} value={lugar} />
+          </label>
+          <button
+            className="w-fit rounded-lg bg-sky-700 px-3 py-2 text-xs font-semibold text-white hover:bg-sky-800"
+            onClick={guardar}
+            type="button"
+          >
+            Guardar aviso
+          </button>
+        </div>
+      ) : aviso ? (
+        <p className="mt-2 text-xs font-semibold text-sky-800" role="status">
+          Tu solicitud incluirá este aviso: estás en {aviso}. Lo revisaremos al confirmar tu cita.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function CostoConsulta({ enGuatemala }: { enGuatemala: boolean }) {
   return (
     <div
       className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3"
       data-testid="costo-consulta"
     >
-      <span className="text-sm text-slate-600">
-        Costo de la consulta
-        <span className="block text-xs text-slate-500">{enGuatemala ? "Para personas en Guatemala" : "Para personas fuera de Guatemala"}</span>
-      </span>
+      <span className="text-sm text-slate-600">Costo de la consulta</span>
       <b className="text-lg text-slate-900">{enGuatemala ? COSTO_GUATEMALA : COSTO_EXTRANJERO}</b>
     </div>
   );
@@ -187,7 +241,8 @@ export function BookingPage() {
   const [zonaNavegador] = useState(zonaDelNavegador);
   // Zona en la que se muestran los horarios (la del navegador, o la que elija la persona).
   const [zonaVisitante, setZonaVisitante] = useState(zonaDelNavegador);
-  const [eligioZona, setEligioZona] = useState(false);
+  // Quien está fuera de Guatemala no cambia la zona: avisa dónde está y va en su solicitud.
+  const [avisoZona, setAvisoZona] = useState("");
   const [paisTelefono, setPaisTelefono] = useState(() => paisDeZona(zonaDelNavegador()));
   const [email, setEmail] = useState("");
   const [motivo, setMotivo] = useState("");
@@ -237,11 +292,10 @@ export function BookingPage() {
   const dias = useMemo(() => diasDelCalendario(Array.from(porDia.keys()).sort(), zonaVisitante), [porDia, zonaVisitante]);
   const distintaDeGuatemala = slotElegido ? !mismaHoraQueConsultorio(zonaVisitante, slotElegido.inicio) : false;
 
-  const enGuatemala = estaEnGuatemala({ zona: zonaVisitante, paisConexion: info?.pais, eligioZona });
+  const enGuatemala = estaEnGuatemala({ zona: zonaNavegador, paisConexion: info?.pais });
 
   const cambiarZona = (zona: string) => {
     setZonaVisitante(zona);
-    setEligioZona(true);
     // El país del teléfono sigue a la zona mientras la persona no haya escrito su número.
     if (!telefono.trim()) setPaisTelefono(paisDeZona(zona));
     // Un día elegido puede cambiar de fecha con otra zona: se vuelve a elegir.
@@ -288,6 +342,7 @@ export function BookingPage() {
           necesitaUbicacion: modalidad === "presencial" ? necesitaUbicacion : false,
           // Para que la confirmación y los recordatorios le lleguen en su hora.
           zonaHoraria: zonaVisitante,
+          avisoZona: enGuatemala ? null : avisoZona.trim() || null,
           empresa,
         }),
       });
@@ -361,7 +416,11 @@ export function BookingPage() {
               </div>
             ) : (
               <div className="grid gap-4">
-                <SelectorZona onCambiar={cambiarZona} zona={zonaVisitante} zonaNavegador={zonaNavegador} />
+                {enGuatemala ? (
+                  <SelectorZona onCambiar={cambiarZona} zona={zonaVisitante} zonaNavegador={zonaNavegador} />
+                ) : (
+                  <ZonaFija aviso={avisoZona} onAvisar={setAvisoZona} zona={zonaVisitante} />
+                )}
                 <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">1 · Elige el día</h2>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {dias.map((dia) => {
@@ -433,7 +492,11 @@ export function BookingPage() {
                 <p className="text-xs text-slate-400">Cada sesión dura {info.duracionMin} minutos.</p>
               ) : null}
               <CostoConsulta enGuatemala={enGuatemala} />
-<SelectorZona onCambiar={cambiarZona} zona={zonaVisitante} zonaNavegador={zonaNavegador} />
+{enGuatemala ? (
+                  <SelectorZona onCambiar={cambiarZona} zona={zonaVisitante} zonaNavegador={zonaNavegador} />
+                ) : (
+                  <ZonaFija aviso={avisoZona} onAvisar={setAvisoZona} zona={zonaVisitante} />
+                )}
             </div>
           ) : null}
 
@@ -602,7 +665,8 @@ export function BookingPage() {
                     <span className="text-xs font-semibold uppercase text-slate-500">¿Qué te gustaría abordar?</span>
                     <textarea
                       className="field-light resize-y"
-                      maxLength={500}
+                      // Fuera de Guatemala se deja espacio para el aviso de zona.
+                      maxLength={enGuatemala ? 500 : 370}
                       onChange={(event) => setMotivo(event.target.value)}
                       placeholder="Cuéntame brevemente el tema"
                       rows={3}

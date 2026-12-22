@@ -1,4 +1,5 @@
 import { after, NextResponse } from "next/server";
+import { motivoConAvisoZona } from "@/lib/clinica/costo-consulta";
 import { rateLimit, rateLimitResponse } from "@/lib/server/rate-limit";
 import { getStoredTokens, isGoogleConfigured, queryFreeBusy } from "@/lib/server/google-calendar";
 import { avisarSolicitudCita } from "@/lib/server/telegram-avisos";
@@ -25,6 +26,7 @@ export async function POST(request: Request) {
     modalidad?: string | null;
     necesitaUbicacion?: boolean;
     zonaHoraria?: string | null;
+    avisoZona?: string | null;
     empresa?: string; // honeypot: las personas nunca lo llenan
   } | null;
 
@@ -58,7 +60,7 @@ export async function POST(request: Request) {
     p_nombre: body.nombre,
     p_telefono: body.telefono,
     p_email: body.email ?? null,
-    p_motivo: body.motivo ?? null,
+    p_motivo: motivoConAvisoZona(body.motivo ?? null, body.avisoZona),
     p_inicio: inicioDate.toISOString(),
     p_consentimiento: body.consentimiento ?? false,
     p_ya_es_paciente: body.yaEsPaciente ?? false,
