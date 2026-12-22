@@ -5,6 +5,7 @@ import { coincideBusqueda } from "../src/lib/clinica/buscar-paciente.ts";
 import { borrarBorrador, guardarBorrador, leerBorrador, resumenInicial } from "../src/lib/clinica/borrador-sesion.ts";
 import { opcionesProximaCita, redondearMediaHora } from "../src/lib/clinica/proxima-cita.ts";
 import { textoCitaAgendada, textoRecordatorioCita } from "../src/lib/clinica/recordatorio.ts";
+import { armarRepaso, recortar, separarCompromisos } from "../src/lib/clinica/repaso.ts";
 import { pacientesSinProximaCita } from "../src/lib/clinica/sin-proxima-cita.ts";
 
 let ok = 0;
@@ -63,6 +64,32 @@ await caso("mensajes de cita: el recordatorio no cambia y la confirmación aclar
   assert.match(textoRecordatorioCita("Ana Pérez", base.inicio), /^Hola Ana, te recuerdo tu cita el martes, 22 de diciembre de 2026 a las 10:00/);
   assert.match(textoCitaAgendada("Ana Pérez", base.inicio), /^Hola Ana, tu próxima cita quedó agendada para el martes/);
   assert.match(textoCitaAgendada("Ana", base.inicio, "Europe/Madrid"), /en Guatemala serán las 10:00/);
+});
+
+await caso("el repaso separa lo de la última sesión de lo antiguo", () => {
+  const c = [{ id: 1, sesionId: "b" }, { id: 2, sesionId: "a" }];
+  assert.deepEqual(separarCompromisos(c, "b"), { recientes: [c[0]], anteriores: [c[1]] });
+  assert.deepEqual(separarCompromisos(c, null), { recientes: [], anteriores: c });
+});
+await caso("el resumen largo se corta en palabra completa y el corto queda igual", () => {
+  assert.equal(recortar("texto corto"), null);
+  assert.match(recortar("palabra ".repeat(100)), /palabra…$/);
+  assert.ok(recortar("palabra ".repeat(100)).length <= 321);
+});
+await caso("el repaso usa la última finalizada, avisa de la abierta y compara evaluaciones", () => {
+  const s = (id, estado, iniciadaAt) => ({ id, estado, iniciadaAt });
+  const g = (t) => t.split("").map(Number);
+  const r = (id, fecha, gad, safety = 0) => ({ id, pacienteId: "p", instrumento: "eapi", respondienteNombre: "Ana", fecha, createdAt: `${fecha}T15:00:00Z`, datos: { gad: g(gad), dass: g("000000000000000000000"), ptq: g("000000000000000"), docs: null, safety, func: 0 } });
+  const sesiones = [s("x", "en_curso", "2026-12-20T16:00:00Z"), s("a", "finalizada", "2026-12-01T16:00:00Z"), s("b", "finalizada", "2026-12-08T16:00:00Z")];
+  const rep = armarRepaso(sesiones, [r("r1", "2026-11-01", "1111111", 1), r("r2", "2026-12-01", "2222222")], {});
+  assert.equal(rep.ultima.id, "b");
+  assert.equal(rep.sinFinalizar.id, "x");
+  assert.equal(rep.evaluacion.fecha, "2026-12-01");
+  assert.equal(rep.evaluacion.cambios.find((c) => c.id === "gad").tendencia, "empeora");
+  assert.deepEqual(rep.deterioros.map((d) => [d.id, d.antes, d.ahora]), [["gad", 7, 14]]);
+  assert.deepEqual(rep.alarmas.map((a) => a.id), ["r1"]);
+  assert.deepEqual(armarRepaso(sesiones, [r("r1", "2026-11-01", "1111111", 1)], { r1: { opciones: { alarmaAtendida: { at: "2026-11-02" } } } }).alarmas, []);
+  assert.equal(armarRepaso([], [], {}).ultima, null);
 });
 
 console.log(`\n${ok} pruebas correctas.`);

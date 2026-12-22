@@ -27,6 +27,7 @@ import { ConfirmDialog } from "../confirm-dialog";
 import { ModalPortal } from "../modal-portal";
 import { CitaForm } from "./cita-form";
 import { MontoCita, PagadaCheckbox } from "./pagos";
+import { BotonRepaso, RepasoDeCita } from "./repaso-cita";
 import { BTN_GHOST, BTN_PRIMARY, CITA_BADGES, CitaBadge, EmptyState, Field } from "./ui";
 
 export function MotivoEstadoModal({
@@ -150,6 +151,7 @@ export function CitaDetalleModal({
   const nombre = cita.pacienteNombre ?? cita.contactoNombre ?? "Sin nombre";
   const activa = cita.estado === "pendiente" || cita.estado === "confirmada";
   const recordatorio = buildRecordatorio(cita, contacto);
+  const [repaso, setRepaso] = useState(false);
 
   return (
     <ModalPortal>
@@ -204,6 +206,15 @@ export function CitaDetalleModal({
               <Play className="h-4 w-4" />
               Iniciar sesión
             </button>
+          ) : null}
+
+          {activa && cita.pacienteId ? (
+            <div className="mt-3 grid gap-3">
+              <div className="w-fit">
+                <BotonRepaso abierto={repaso} onClick={() => setRepaso(!repaso)} />
+              </div>
+              {repaso ? <RepasoDeCita pacienteId={cita.pacienteId} /> : null}
+            </div>
           ) : null}
 
           {activa ? (

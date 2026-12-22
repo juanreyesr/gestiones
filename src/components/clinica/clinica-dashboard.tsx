@@ -22,6 +22,7 @@ import type { CitaEstado, CitaRow, PacienteRow } from "@/lib/clinica/types";
 import { CitaDetalleModal, MotivoEstadoModal } from "./agenda-view";
 import { BotonWhatsAppPaciente } from "./boton-whatsapp-paciente";
 import { MontoCita, PagadaCheckbox } from "./pagos";
+import { BotonRepaso, RepasoDeCita } from "./repaso-cita";
 import { CitaBadge, EmptyState, Metric, SectionCard } from "./ui";
 
 const REFRESCO_MS = 60_000;
@@ -57,6 +58,7 @@ export function ClinicaDashboard({
   const [abiertas, setAbiertas] = useState<SesionAbierta[]>([]);
   const [proximaPorPaciente, setProximaPorPaciente] = useState<Record<string, string> | null>(null);
   const [ultimasSesiones, setUltimasSesiones] = useState<Record<string, string>>({});
+  const [repasoCitaId, setRepasoCitaId] = useState<string | null>(null);
   const [verTodosSinCita, setVerTodosSinCita] = useState(false);
   const ultimaCarga = useRef(0);
   const agendaRef = useRef<HTMLDivElement>(null);
@@ -163,6 +165,8 @@ export function ClinicaDashboard({
   const filaCita = (cita: CitaRow, conFecha: boolean) => {
     const nombre = cita.pacienteNombre ?? cita.contactoNombre ?? "Sin nombre";
     const conPago = cita.estado !== "cancelada" && cita.estado !== "no_asistio";
+    const conRepaso = cita.pacienteId !== null && (cita.estado === "pendiente" || cita.estado === "confirmada");
+    const repasoAbierto = conRepaso && repasoCitaId === cita.id;
     return (
       <div key={cita.id} className="flex flex-wrap items-center justify-between gap-3 border border-white/10 bg-white/4 p-3">
         <button className="group min-w-0 text-left" data-testid="fila-cita" onClick={() => setDetalle(cita)} title="Ver la cita" type="button">
@@ -185,6 +189,7 @@ export function ClinicaDashboard({
               Iniciar sesión
             </button>
           ) : null}
+          {conRepaso ? <BotonRepaso abierto={repasoAbierto} onClick={() => setRepasoCitaId(repasoAbierto ? null : cita.id)} /> : null}
           <CitaBadge estado={cita.estado} />
           {conPago && !conFecha ? <PagadaCheckbox key={`${cita.id}-${cita.pagada}`} cita={cita} onChanged={() => void cargar()} /> : null}
           {!conFecha && (cita.estado === "pendiente" || cita.estado === "confirmada") ? (
@@ -212,6 +217,11 @@ export function ClinicaDashboard({
             </button>
           ) : null}
         </div>
+        {repasoAbierto ? (
+          <div className="w-full min-w-0">
+            <RepasoDeCita pacienteId={cita.pacienteId as string} />
+          </div>
+        ) : null}
       </div>
     );
   };
