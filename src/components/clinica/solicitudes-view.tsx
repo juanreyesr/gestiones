@@ -6,6 +6,7 @@ import { syncCitaConGoogle } from "@/lib/clinica/google-client";
 import { formatoFechaHora, formatoHora } from "@/lib/clinica/slots";
 import { aprobarSolicitud, fetchSolicitudes, rechazarSolicitud } from "@/lib/clinica/solicitudes";
 import type { PacienteRow, SolicitudRow } from "@/lib/clinica/types";
+import { coincideBusqueda } from "@/lib/clinica/buscar-paciente";
 import { buscarCoincidencia } from "@/lib/clinica/coincidencias";
 import { fetchCoordenadasConsultorio, fetchDisponibilidad } from "@/lib/clinica/disponibilidad";
 import { enlaceWhatsApp } from "@/lib/clinica/recordatorio";
@@ -35,10 +36,7 @@ function AprobarModal({
   const [error, setError] = useState("");
 
   const sugeridos = useMemo(() => {
-    const term = busqueda.trim().toLowerCase();
-    const filtrados = pacientes
-      .filter((paciente) => !term || paciente.nombre.toLowerCase().includes(term))
-      .slice(0, 6);
+    const filtrados = pacientes.filter((paciente) => coincideBusqueda(paciente, busqueda)).slice(0, 6);
     // El paciente ya seleccionado siempre debe seguir visible en el select,
     // aunque la busqueda actual lo filtre.
     if (pacienteId && !filtrados.some((paciente) => paciente.id === pacienteId)) {

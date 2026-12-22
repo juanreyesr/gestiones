@@ -1,8 +1,9 @@
 "use client";
 
 import { CheckCheck, Lightbulb, Plus, Send, Sparkles, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { enviarTareasAlPaciente, generarResumenIA, generarSugerenciasIA } from "@/lib/clinica/ai-client";
+import { guardarBorrador, leerBorrador, resumenInicial } from "@/lib/clinica/borrador-sesion";
 import type { CompromisoRow, PropuestaClinica, ResumenOrigen, SesionModalidad } from "@/lib/clinica/types";
 import { BTN_ACCENT, BTN_GHOST, BTN_PRIMARY, Field } from "./ui";
 
@@ -77,6 +78,7 @@ export function CierreForm({
   pendientes,
   resumenAnterior,
   saving,
+  sesionId,
   tema,
 }: {
   modalidad: SesionModalidad | null;
@@ -87,19 +89,27 @@ export function CierreForm({
   pendientes: CompromisoRow[];
   resumenAnterior: string | null;
   saving: boolean;
+  sesionId: string;
   tema: string | null;
 }) {
+  // Lo ya escrito en este cierre, si se volvió a las notas o se cambió de pestaña.
+  const [borrador] = useState(() => leerBorrador(sesionId).cierre);
+  const [{ resumen: resumenPrecargado, notasCambiaron }] = useState(() => resumenInicial(notas, borrador));
   // El resumen arranca con las notas de la sesión: es más rápido borrar lo innecesario que reescribir.
-  const [resumen, setResumen] = useState(notas.trim());
-  const [seguimiento, setSeguimiento] = useState("");
-  const [compromisos, setCompromisos] = useState<string[]>([]);
-  const [tareas, setTareas] = useState<string[]>([]);
-  const [origen, setOrigen] = useState<ResumenOrigen>("manual");
+  const [resumen, setResumen] = useState(resumenPrecargado);
+  const [seguimiento, setSeguimiento] = useState(borrador?.seguimiento ?? "");
+  const [compromisos, setCompromisos] = useState<string[]>(borrador?.compromisos ?? []);
+  const [tareas, setTareas] = useState<string[]>(borrador?.tareas ?? []);
+  const [origen, setOrigen] = useState<ResumenOrigen>(borrador?.origen ?? "manual");
   // Lo pendiente arranca marcado: solo se desmarca lo que ya no se seguirá trabajando.
-  const [seguimientoIds, setSeguimientoIds] = useState<Set<string>>(() => new Set(pendientes.map((item) => item.id)));
+  const [seguimientoIds, setSeguimientoIds] = useState<Set<string>>(
+    () => new Set(pendientes.map((item) => item.id).filter((id) => !borrador?.descartados.includes(id)))
+  );
   const [sugiriendo, setSugiriendo] = useState(false);
   // Propuestas de la IA: llegan marcadas y las marcadas se guardan en el historial de la sesión.
-  const [propuestas, setPropuestas] = useState<Array<PropuestaClinica & { guardar: boolean }>>([]);
+  const [propuestas, setPropuestas] = useState<Array<PropuestaClinica & { guardar: boolean }>>(
+    borrador?.propuestas ?? []
+  );
   const [sugerenciasMsg, setSugerenciasMsg] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [envioMsg, setEnvioMsg] = useState<{ ok: boolean; texto: string } | null>(null);
@@ -107,6 +117,22 @@ export function CierreForm({
   const [iaNoConfigurada, setIaNoConfigurada] = useState(false);
   const [iaError, setIaError] = useState("");
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    guardarBorrador(sesionId, {
+      cierre: {
+        // Si el resumen ya se había editado, se conserva la referencia a las notas de entonces.
+        notasBase: notasCambiaron && borrador ? borrador.notasBase : notas,
+        resumen,
+        seguimiento,
+        compromisos,
+        tareas,
+        origen,
+        descartados: pendientes.map((item) => item.id).filter((id) => !seguimientoIds.has(id)),
+        propuestas,
+      },
+    });
+  }, [borrador, compromisos, notas, notasCambiaron, origen, pendientes, propuestas, resumen, seguimiento, seguimientoIds, sesionId, tareas]);
 
   const toggleSeguimiento = (id: string) =>
     setSeguimientoIds((prev) => {
@@ -247,6 +273,11 @@ export function CierreForm({
         </p>
       ) : null}
 
+      {notasCambiaron ? (
+        <p className="text-xs text-amber-200">
+          Cambiaste las notas después de escribir este resumen: revisa si falta agregar algo o genera el resumen de nuevo.
+        </p>
+      ) : null}
       <Field label="Resumen de la sesión *">
         <textarea
           className="field resize-y"
@@ -258,7 +289,7 @@ export function CierreForm({
           value={resumen}
         />
       </Field>
-      {origen === "manual" && notas.trim() ? (
+      {origen === "manual" && notas.trim() && !notasCambiaron ? (
         <p className="-mt-2 text-xs text-slate-500">
           Precargado con tus notas de la sesión: borra lo innecesario y deja lo relevante.
         </p>

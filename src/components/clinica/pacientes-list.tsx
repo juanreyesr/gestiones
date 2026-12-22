@@ -2,9 +2,11 @@
 
 import { BotonWhatsAppPaciente } from "./boton-whatsapp-paciente";
 import { ChevronRight, Search, Trash2, UserRoundPlus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { coincideBusqueda } from "@/lib/clinica/buscar-paciente";
+import { fetchProximaCitaPorPaciente } from "@/lib/clinica/citas";
 import { deletePaciente, setEstadoPaciente } from "@/lib/clinica/pacientes";
-import { formatoFechaCorta } from "@/lib/clinica/slots";
+import { formatoFechaCorta, formatoFechaHora } from "@/lib/clinica/slots";
 import type { PacienteEstado, PacienteRow } from "@/lib/clinica/types";
 import { PACIENTE_ESTADOS } from "@/lib/clinica/types";
 import { ConfirmDialog } from "../confirm-dialog";
@@ -27,19 +29,30 @@ export function PacientesList({
 }) {
   const [busqueda, setBusqueda] = useState("");
   const [soloActivos, setSoloActivos] = useState(true);
+  const [soloSinCita, setSoloSinCita] = useState(false);
+  // null mientras carga o si falló la consulta: no se afirma que alguien no tiene cita.
+  const [proximas, setProximas] = useState<Record<string, string> | null>(null);
+  useEffect(() => {
+    let vigente = true;
+    void fetchProximaCitaPorPaciente().then(({ data }) => vigente && setProximas(data));
+    return () => {
+      vigente = false;
+    };
+  }, []);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [aBorrar, setABorrar] = useState<PacienteRow | null>(null);
   const [borrando, setBorrando] = useState(false);
   const [error, setError] = useState("");
 
   const filtrados = useMemo(() => {
-    const term = busqueda.trim().toLowerCase();
+    const buscando = busqueda.trim().length > 0;
     return pacientes.filter((paciente) => {
-      if (soloActivos && paciente.estado !== "activo") return false;
-      if (!term) return true;
-      return paciente.nombre.toLowerCase().includes(term) || paciente.telefono.includes(term);
+      // Al buscar a alguien se le encuentra aunque esté inactivo o de alta.
+      if (soloActivos && !buscando && paciente.estado !== "activo") return false;
+      if (soloSinCita && proximas && proximas[paciente.id]) return false;
+      return coincideBusqueda(paciente, busqueda);
     });
-  }, [busqueda, pacientes, soloActivos]);
+  }, [busqueda, pacientes, proximas, soloActivos, soloSinCita]);
 
   const cambiarEstado = async (paciente: PacienteRow, estado: PacienteEstado) => {
     if (estado === paciente.estado) return;
@@ -80,7 +93,17 @@ export function PacientesList({
             value={busqueda}
           />
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-sm text-slate-300">
+            <input
+              checked={soloSinCita}
+              className="h-4 w-4 accent-emerald-300"
+              disabled={!proximas}
+              onChange={(event) => setSoloSinCita(event.target.checked)}
+              type="checkbox"
+            />
+            Sin próxima cita
+          </label>
           <label className="flex items-center gap-2 text-sm text-slate-300">
             <input
               checked={soloActivos}
@@ -105,7 +128,7 @@ export function PacientesList({
         <EmptyState>
           {pacientes.length === 0
             ? "Aún no tienes pacientes registrados. Crea el primero con el botón «Nuevo paciente»."
-            : "Ningún paciente coincide con la búsqueda."}
+            : "Ningún paciente coincide con la búsqueda o los filtros."}
         </EmptyState>
       ) : (
         <div className="grid gap-2">
@@ -130,6 +153,13 @@ export function PacientesList({
                   {ultimasSesiones[paciente.id]
                     ? `Última sesión: ${formatoFechaCorta(ultimasSesiones[paciente.id])}`
                     : "Sin sesiones"}
+                  {proximas ? (
+                    proximas[paciente.id] ? (
+                      <span className="text-emerald-300"> · Próxima cita: {formatoFechaHora(proximas[paciente.id])}</span>
+                    ) : paciente.estado === "activo" ? (
+                      <span className="text-amber-200"> · Sin próxima cita</span>
+                    ) : null
+                  ) : null}
                 </button>
               </div>
 

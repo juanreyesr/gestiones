@@ -304,3 +304,28 @@ export async function fetchProximasCitas(desdeIso: string, limite = 5) {
   if (error) return { data: [] as CitaRow[], error: error.message };
   return { data: ((data ?? []) as unknown as RawCita[]).map(mapCita), error: null };
 }
+
+/**
+ * Inicio de la próxima cita activa de cada paciente, desde hoy. `data` es null
+ * si no se pudo leer: así nadie aparece «sin próxima cita» por un error.
+ */
+export async function fetchProximaCitaPorPaciente() {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { data: null as Record<string, string> | null, error: "Faltan las variables de Supabase." };
+  const inicioDia = new Date();
+  inicioDia.setHours(0, 0, 0, 0);
+  const { data, error } = await supabase
+    .from("gestionesjj_citas")
+    .select("paciente_id,inicio")
+    .in("estado", ["pendiente", "confirmada"])
+    .not("paciente_id", "is", null)
+    .gte("inicio", inicioDia.toISOString())
+    .order("inicio")
+    .limit(1000);
+  if (error) return { data: null as Record<string, string> | null, error: error.message };
+  const proximas: Record<string, string> = {};
+  for (const fila of (data ?? []) as { paciente_id: string; inicio: string }[]) {
+    proximas[fila.paciente_id] ??= fila.inicio;
+  }
+  return { data: proximas as Record<string, string> | null, error: null as string | null };
+}
