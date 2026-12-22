@@ -12,6 +12,7 @@ import {
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/clinica/borrador-sesion";
 import { formatoFechaLarga, formatoHora } from "@/lib/clinica/slots";
 import { ConfirmDialog } from "../confirm-dialog";
+import { CompromisosPendientes } from "./compromisos-pendientes";
 import { CierreForm, type CierreValues } from "./cierre-form";
 import { AvanceMetasSesion } from "./metas-paciente";
 import { IntervencionGuiada } from "./intervencion-guiada";
@@ -413,36 +414,7 @@ export function SesionActiva({
           <CitasSinPagarAviso citas={citasSinPagar} onChanged={onPagoCambiado} />
           {paciente.tarifa === null ? <TarifaEditor aviso onSaved={onPagoCambiado} paciente={paciente} /> : null}
           <SectionCard title="Compromisos y tareas previos">
-            {pendientes.length === 0 ? (
-              <p className="text-sm text-slate-400">No hay compromisos ni tareas pendientes.</p>
-            ) : (
-              <ul className="grid gap-2">
-                {pendientes.map((item) => (
-                  <li key={item.id}>
-                    <label className="flex cursor-pointer items-start gap-2.5 border border-white/10 bg-white/4 p-2.5 transition hover:border-emerald-300/40">
-                      <input
-                        checked={cumplidosIds.has(item.id)}
-                        className="mt-1 h-4 w-4 accent-emerald-300"
-                        onChange={() => toggleCumplido(item.id)}
-                        type="checkbox"
-                      />
-                      <span>
-                        <span
-                          className={`block text-sm leading-5 ${
-                            cumplidosIds.has(item.id) ? "text-slate-500 line-through" : "text-slate-200"
-                          }`}
-                        >
-                          {item.descripcion}
-                        </span>
-                        <span className="mt-0.5 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                          {item.tipo === "compromiso" ? "Compromiso" : "Tarea"}
-                        </span>
-                      </span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <CompromisosPendientes cumplidos={cumplidosIds} items={pendientes} onToggle={toggleCumplido} ultimaSesionId={sesionAnterior?.id ?? null} />
             {pendientes.length > 0 ? (
               <p className="mt-3 text-xs leading-5 text-slate-500">
                 Marca lo cumplido: se registrará al finalizar la sesión.
