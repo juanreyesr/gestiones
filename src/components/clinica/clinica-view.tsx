@@ -12,6 +12,7 @@ import { ClinicaDashboard } from "./clinica-dashboard";
 import { ConsentimientoEditor } from "./consentimiento-editor";
 import { DisponibilidadConfigView } from "./disponibilidad-config";
 import { RespaldoDatos } from "./respaldo-datos";
+import { LimpiezaCompromisos } from "./limpieza-compromisos";
 import { PacienteExpediente } from "./paciente-expediente";
 import { PacienteForm } from "./paciente-form";
 import { PacientesList } from "./pacientes-list";
@@ -93,6 +94,7 @@ export function ClinicaView() {
   const [pacientes, setPacientes] = useState<PacienteRow[]>([]);
   const [ultimasSesiones, setUltimasSesiones] = useState<Record<string, string>>({});
   const [loadingPacientes, setLoadingPacientes] = useState(true);
+  const [limpiando, setLimpiando] = useState(false);
   const [solicitudesPendientes, setSolicitudesPendientes] = useState(0);
 
   const cargarPacientes = useCallback(async () => {
@@ -126,6 +128,8 @@ export function ClinicaView() {
       <ClinicaTabs
         onChange={(value) => {
           setTab(value);
+          // «Inicio» siempre lleva al inicio, también desde la limpieza.
+          if (value === "dashboard") setLimpiando(false);
           if (value === "pacientes" && pacientesScreen.view === "nuevo") {
             setPacientesScreen({ view: "lista" });
           }
@@ -137,13 +141,22 @@ export function ClinicaView() {
         value={tab}
       />
 
-      {tab === "dashboard" ? (
+      {tab === "dashboard" && limpiando ? (
+        <LimpiezaCompromisos
+          onOpenPaciente={(pacienteId) => openPaciente("dashboard", pacienteId)}
+          onVolver={() => setLimpiando(false)}
+          pacientes={pacientes}
+        />
+      ) : null}
+
+      {tab === "dashboard" && !limpiando ? (
         <ClinicaDashboard
           onIrAPacientes={() => {
             setPacientesScreen({ view: "lista" });
             setTab("pacientes");
           }}
           onIrASolicitudes={() => setTab("solicitudes")}
+          onLimpiarCompromisos={() => setLimpiando(true)}
           onAbrirSesion={(pacienteId, abrirSesionId) => openPaciente("dashboard", pacienteId, { abrirSesionId })}
           onOpenPaciente={(pacienteId, iniciarCitaId) => openPaciente("dashboard", pacienteId, { iniciarCitaId })}
           onRefrescarSolicitudes={cargarBadge}
