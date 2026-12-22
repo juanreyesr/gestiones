@@ -125,7 +125,7 @@ export function contextoPlan(input: {
     compromisos: {
       pendientes: compromisos.filter((c) => !c.cumplido).slice(0, 15).map((c) => `${c.tipo}: ${c.descripcion.slice(0, 200)}`),
       cumplidos: todos.filter((c) => c.cumplido).length,
-      total: todos.length,
+      total: todos.filter((c) => !c.noAplicaAt).length,
     },
     propuestas: finalizadas
       .flatMap((s) => s.propuestasIa)

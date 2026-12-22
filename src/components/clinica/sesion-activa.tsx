@@ -12,7 +12,7 @@ import {
 import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/clinica/borrador-sesion";
 import { formatoFechaLarga, formatoHora } from "@/lib/clinica/slots";
 import { ConfirmDialog } from "../confirm-dialog";
-import { CompromisosPendientes } from "./compromisos-pendientes";
+import { CompromisosPendientes, type CambioCompromiso } from "./compromisos-pendientes";
 import { CierreForm, type CierreValues } from "./cierre-form";
 import { AvanceMetasSesion } from "./metas-paciente";
 import { IntervencionGuiada } from "./intervencion-guiada";
@@ -24,6 +24,7 @@ const REINTENTO_MS = 5000;
 export function SesionActiva({
   citasSinPagar,
   compromisosPendientes,
+  onCompromisoCambiado,
   onFinalizada,
   onDescartada,
   onPagoCambiado,
@@ -35,6 +36,7 @@ export function SesionActiva({
 }: {
   citasSinPagar: CitaRow[];
   compromisosPendientes: CompromisoRow[];
+  onCompromisoCambiado: (id: string, cambio: CambioCompromiso) => void;
   onFinalizada: () => void;
   onDescartada: () => void;
   onPagoCambiado: () => void;
@@ -176,6 +178,7 @@ export function SesionActiva({
       tareas: values.tareas,
       compromisosCumplidosIds: Array.from(cumplidosIds),
       seguimientoIds: values.seguimientoIds,
+      noAplicaIds: values.noAplicaIds,
       propuestasIa: values.propuestasIa,
     });
     setSaving(false);
@@ -201,10 +204,10 @@ export function SesionActiva({
   };
 
   const pendientes = useMemo(
-    () => compromisosPendientes.filter((item) => item.sesionId !== sesion.id),
+    () => compromisosPendientes.filter((item) => item.sesionId !== sesion.id && !item.cumplido),
     [compromisosPendientes, sesion.id]
   );
-  const sinCumplir = useMemo(() => pendientes.filter((item) => !cumplidosIds.has(item.id)), [cumplidosIds, pendientes]);
+  const sinCumplir = useMemo(() => pendientes.filter((item) => !item.noAplicaAt && !cumplidosIds.has(item.id)), [cumplidosIds, pendientes]);
 
   const botonExpediente = (
     <button
@@ -414,7 +417,7 @@ export function SesionActiva({
           <CitasSinPagarAviso citas={citasSinPagar} onChanged={onPagoCambiado} />
           {paciente.tarifa === null ? <TarifaEditor aviso onSaved={onPagoCambiado} paciente={paciente} /> : null}
           <SectionCard title="Compromisos y tareas previos">
-            <CompromisosPendientes cumplidos={cumplidosIds} items={pendientes} onToggle={toggleCumplido} ultimaSesionId={sesionAnterior?.id ?? null} />
+            <CompromisosPendientes cumplidos={cumplidosIds} items={pendientes} onCambio={onCompromisoCambiado} onToggle={toggleCumplido} ultima={sesionAnterior} />
             {pendientes.length > 0 ? (
               <p className="mt-3 text-xs leading-5 text-slate-500">
                 Marca lo cumplido: se registrará al finalizar la sesión.

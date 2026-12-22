@@ -4,6 +4,7 @@ import { CheckCheck, Lightbulb, Plus, Send, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { enviarTareasAlPaciente, generarResumenIA, generarSugerenciasIA } from "@/lib/clinica/ai-client";
 import { guardarBorrador, leerBorrador, resumenInicial } from "@/lib/clinica/borrador-sesion";
+import { formatoFechaCorta } from "@/lib/clinica/slots";
 import type { CompromisoRow, PropuestaClinica, ResumenOrigen, SesionModalidad } from "@/lib/clinica/types";
 import { BTN_ACCENT, BTN_GHOST, BTN_PRIMARY, Field } from "./ui";
 
@@ -14,6 +15,8 @@ export type CierreValues = {
   tareas: string[];
   resumenOrigen: ResumenOrigen;
   seguimientoIds: string[];
+  /** Pendientes que se desmarcaron: ya no se seguirán trabajando. */
+  noAplicaIds: string[];
   propuestasIa: PropuestaClinica[];
 };
 
@@ -243,6 +246,7 @@ export function CierreForm({
       tareas: tareas.map((item) => item.trim()).filter(Boolean),
       resumenOrigen: origen,
       seguimientoIds: Array.from(seguimientoIds),
+      noAplicaIds: pendientes.map((item) => item.id).filter((id) => !seguimientoIds.has(id)),
       propuestasIa: propuestas.filter((p) => p.guardar).map((p) => ({ tipo: p.tipo, nombre: p.nombre, justificacion: p.justificacion })),
     });
   };
@@ -379,7 +383,7 @@ export function CierreForm({
             </span>
             <p className="mt-0.5 text-xs leading-5 text-slate-500">
               Vienen marcados: desmarca solo lo que ya no quieras seguir trabajando. Lo marcado pasa a esta
-              sesión para continuar dándole seguimiento, sin volver a escribirlo.
+              sesión para continuar dándole seguimiento, sin volver a escribirlo; lo que desmarques deja de arrastrarse.
             </p>
           </div>
           <ul className="grid gap-2">
@@ -395,7 +399,7 @@ export function CierreForm({
                   <span>
                     <span className="block text-sm leading-5 text-slate-200">{item.descripcion}</span>
                     <span className="mt-0.5 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                      {item.tipo === "compromiso" ? "Compromiso" : "Tarea"}
+                      {item.tipo === "compromiso" ? "Compromiso" : "Tarea"} · desde el {formatoFechaCorta(item.creadoAt)}
                     </span>
                   </span>
                 </label>

@@ -119,6 +119,9 @@ export type CompromisoRow = {
   descripcion: string;
   cumplido: boolean;
   cumplidoEnSesionId: string | null;
+  /** Cuándo se marcó «ya no aplica» (migración 083). Deja de estar pendiente sin contar como cumplido. */
+  noAplicaAt: string | null;
+  creadoAt: string;
   orden: number;
 };
 

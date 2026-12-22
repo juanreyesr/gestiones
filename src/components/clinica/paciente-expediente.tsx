@@ -8,7 +8,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronUp,
-  ClipboardList,
   Copy,
   FileDown,
   Link2,
@@ -24,7 +23,7 @@ import { AgendarProxima, CitaRecienAgendada } from "./agendar-proxima";
 import { ModalPortal } from "../modal-portal";
 import { redondearMediaHora, type BaseProximaCita } from "@/lib/clinica/proxima-cita";
 import { fetchCitasPorIds, fetchCitasSinPagar, fetchProximaCitaDePaciente } from "@/lib/clinica/citas";
-import { fetchCompromisosPendientes } from "@/lib/clinica/compromisos";
+import { estaPendiente, fetchCompromisosSinCumplir } from "@/lib/clinica/compromisos";
 import {
   ensureDatosToken,
   fetchConsentimientos,
@@ -41,6 +40,7 @@ import { fetchSesionEnCurso, fetchSesionesDePaciente, iniciarSesion, vincularCit
 import { claveDiaLocal, formatoFechaCorta, formatoFechaHora } from "@/lib/clinica/slots";
 import type { CitaRow, CompromisoRow, PacienteRow, SesionRow } from "@/lib/clinica/types";
 import { CitasSinPagarAviso, MontoCita, PagadaCheckbox, SaldoPaciente, TarifaEditor } from "./pagos";
+import { CompromisosPendientes, type CambioCompromiso } from "./compromisos-pendientes";
 import { PacienteForm } from "./paciente-form";
 import { ConsentimientosPaciente } from "./consentimientos-paciente";
 import { EvaluacionesPaciente } from "./evaluaciones-paciente";
@@ -106,7 +106,11 @@ export function PacienteExpediente({
   const [paciente, setPaciente] = useState<PacienteRow | null>(null);
   const [sesiones, setSesiones] = useState<SesionRow[]>([]);
   const [sesionEnCurso, setSesionEnCurso] = useState<SesionRow | null>(null);
-  const [compromisos, setCompromisos] = useState<CompromisoRow[]>([]);
+  /** Incluye los marcados como «ya no aplica», para poder reactivarlos. */
+  const [sinCumplir, setSinCumplir] = useState<CompromisoRow[]>([]);
+  const compromisos = useMemo(() => sinCumplir.filter(estaPendiente), [sinCumplir]);
+  const cambiarCompromiso = (id: string, cambio: CambioCompromiso) =>
+    setSinCumplir((actual) => actual.map((c) => (c.id === id ? { ...c, ...cambio } : c)));
   const [proximaCita, setProximaCita] = useState<CitaRow | null>(null);
   const [citasSinPagar, setCitasSinPagar] = useState<CitaRow[]>([]);
   const [vista, setVista] = useState<Vista>("ficha");
@@ -138,7 +142,7 @@ export function PacienteExpediente({
       fetchPaciente(pacienteId),
       fetchSesionesDePaciente(pacienteId),
       fetchSesionEnCurso(pacienteId, sesionPreferida.current),
-      fetchCompromisosPendientes(pacienteId),
+      fetchCompromisosSinCumplir(pacienteId),
       fetchProximaCitaDePaciente(pacienteId),
       fetchCitasSinPagar(pacienteId),
       fetchConsentimientos(pacienteId),
@@ -157,7 +161,7 @@ export function PacienteExpediente({
     const { data: citasSesiones } = await fetchCitasPorIds(idsCitas);
     setCitasDeSesiones(Object.fromEntries(citasSesiones.map((c) => [c.id, c])));
     setSesionEnCurso(enCursoRes.data);
-    setCompromisos(compromisosRes.data);
+    setSinCumplir(compromisosRes.data);
     setProximaCita(citaRes.data);
     setProximaConocida(!citaRes.error);
     setCitasSinPagar(sinPagarRes.data);
@@ -347,7 +351,8 @@ export function PacienteExpediente({
       <SesionActiva
         citasSinPagar={citasSinPagar}
         motivoCita={motivoUltimaCita}
-        compromisosPendientes={compromisos}
+        compromisosPendientes={sinCumplir}
+        onCompromisoCambiado={cambiarCompromiso}
         onPagoCambiado={() => void cargar()}
         onDescartada={() => {
           setVista("ficha");
@@ -788,23 +793,7 @@ export function PacienteExpediente({
             plegable={{ id: "compromisos", resumen: compromisos.length ? `${compromisos.length} pendiente${compromisos.length === 1 ? "" : "s"}` : "ninguno", abierta: compromisos.length > 0 }}
             title="Compromisos y tareas pendientes"
           >
-            {compromisos.length === 0 ? (
-              <p className="text-sm text-slate-400">Sin pendientes.</p>
-            ) : (
-              <ul className="grid gap-2">
-                {compromisos.map((item) => (
-                  <li key={item.id} className="flex items-start gap-2 text-sm leading-5 text-slate-200">
-                    <ClipboardList className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-                    <span>
-                      {item.descripcion}
-                      <span className="ml-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                        {item.tipo === "compromiso" ? "Compromiso" : "Tarea"}
-                      </span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <CompromisosPendientes items={sinCumplir} onCambio={cambiarCompromiso} ultima={sesiones.find((s) => s.estado === "finalizada") ?? null} />
           </SectionCard>
 
           <SectionCard plegable={{ id: "situacion" }} title="Situación familiar y laboral">

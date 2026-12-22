@@ -1,7 +1,7 @@
 import { getSupabaseClient } from "@/lib/supabase";
 import type { CompromisoRow, CompromisoTipo, PropuestaClinica, ResumenOrigen, SesionModalidad, SesionRow } from "./types";
 
-type RawCompromiso = {
+export type RawCompromiso = {
   id: string;
   sesion_id: string;
   paciente_id: string;
@@ -9,6 +9,9 @@ type RawCompromiso = {
   descripcion: string;
   cumplido: boolean;
   cumplido_en_sesion_id: string | null;
+  /** Ausente mientras no se aplique la migración 083. */
+  no_aplica_at?: string | null;
+  created_at: string;
   orden: number;
 };
 
@@ -32,6 +35,10 @@ type RawSesion = {
 const SESION_COLUMNS =
   "id,paciente_id,cita_id,estado,modalidad,tema,notas,resumen,seguimiento,resumen_origen,iniciada_at,finalizada_at,propuestas_ia";
 
+/** La columna de «ya no aplica» llega con la migración 083. */
+export const faltaColumnaNoAplica = (error: { code?: string; message: string }) =>
+  error.code === "42703" || error.code === "PGRST204" || /no_aplica_at/.test(error.message);
+
 export function mapCompromiso(row: RawCompromiso): CompromisoRow {
   return {
     id: row.id,
@@ -41,6 +48,8 @@ export function mapCompromiso(row: RawCompromiso): CompromisoRow {
     descripcion: row.descripcion,
     cumplido: row.cumplido,
     cumplidoEnSesionId: row.cumplido_en_sesion_id,
+    noAplicaAt: row.no_aplica_at ?? null,
+    creadoAt: row.created_at,
     orden: row.orden,
   };
 }
@@ -73,7 +82,7 @@ export async function fetchSesionesDePaciente(pacienteId: string) {
 
   const { data, error } = await supabase
     .from("gestionesjj_sesiones")
-    .select(`${SESION_COLUMNS},gestionesjj_compromisos!gestionesjj_compromisos_sesion_id_fkey(id,sesion_id,paciente_id,tipo,descripcion,cumplido,cumplido_en_sesion_id,orden)`)
+    .select(`${SESION_COLUMNS},gestionesjj_compromisos!gestionesjj_compromisos_sesion_id_fkey(*)`)
     .eq("paciente_id", pacienteId)
     .order("iniciada_at", { ascending: false });
 
@@ -170,6 +179,8 @@ export type FinalizarSesionInput = {
   tareas: string[];
   compromisosCumplidosIds: string[];
   seguimientoIds: string[];
+  /** Pendientes que no se seguirán trabajando: quedan como «ya no aplica». */
+  noAplicaIds: string[];
   /** Propuestas de la IA que se guardan en el historial de la sesion. */
   propuestasIa: PropuestaClinica[];
 };
@@ -209,6 +220,15 @@ export async function finalizarSesion(input: FinalizarSesionInput) {
       .update({ sesion_id: input.sesionId })
       .in("id", input.seguimientoIds);
     if (error) return { error: error.message };
+  }
+
+  if (input.noAplicaIds.length > 0) {
+    const { error } = await supabase
+      .from("gestionesjj_compromisos")
+      .update({ no_aplica_at: new Date().toISOString() })
+      .in("id", input.noAplicaIds);
+    // Sin la migración 083 siguen pendientes, como antes: no debe impedir cerrar la sesión.
+    if (error && !faltaColumnaNoAplica(error)) return { error: error.message };
   }
 
   if (input.citaId) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, ChevronDown, ChevronUp, Circle, Lightbulb, NotebookPen, Sparkles } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronUp, Circle, CircleMinus, Lightbulb, NotebookPen, Sparkles } from "lucide-react";
 import { useState } from "react";
 import type { SesionRow } from "@/lib/clinica/types";
 import { formatoFechaLarga, formatoHora } from "@/lib/clinica/slots";
@@ -84,10 +84,15 @@ export function SesionDetalle({ sesion }: { sesion: SesionRow }) {
                   <li key={item.id} className="flex items-start gap-2 text-sm leading-6 text-slate-200">
                     {item.cumplido ? (
                       <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-emerald-300" />
+                    ) : item.noAplicaAt ? (
+                      <CircleMinus className="mt-1 h-4 w-4 shrink-0 text-slate-500" />
                     ) : (
                       <Circle className="mt-1 h-4 w-4 shrink-0 text-slate-500" />
                     )}
-                    <span className={item.cumplido ? "text-slate-400 line-through" : undefined}>{item.descripcion}</span>
+                    <span className={item.cumplido ? "text-slate-400 line-through" : item.noAplicaAt ? "text-slate-400" : undefined}>
+                      {item.descripcion}
+                      {item.noAplicaAt ? <span className="text-xs text-slate-500"> · ya no aplica</span> : null}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -101,10 +106,15 @@ export function SesionDetalle({ sesion }: { sesion: SesionRow }) {
                   <li key={item.id} className="flex items-start gap-2 text-sm leading-6 text-slate-200">
                     {item.cumplido ? (
                       <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-emerald-300" />
+                    ) : item.noAplicaAt ? (
+                      <CircleMinus className="mt-1 h-4 w-4 shrink-0 text-slate-500" />
                     ) : (
                       <Circle className="mt-1 h-4 w-4 shrink-0 text-slate-500" />
                     )}
-                    <span className={item.cumplido ? "text-slate-400 line-through" : undefined}>{item.descripcion}</span>
+                    <span className={item.cumplido ? "text-slate-400 line-through" : item.noAplicaAt ? "text-slate-400" : undefined}>
+                      {item.descripcion}
+                      {item.noAplicaAt ? <span className="text-xs text-slate-500"> · ya no aplica</span> : null}
+                    </span>
                   </li>
                 ))}
               </ul>

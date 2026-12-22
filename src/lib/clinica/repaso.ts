@@ -10,11 +10,21 @@ import { resumenRespuesta } from "@/lib/evaluaciones/resumen-respuesta";
 
 const LARGO_RESUMEN = 320;
 
-/** Lo de la última sesión va a la vista; lo de sesiones anteriores, aparte para que no lo tape. */
-export function separarCompromisos<T extends Pick<CompromisoRow, "sesionId">>(pendientes: T[], ultimaSesionId: string | null) {
+/**
+ * Lo que se acordó en la última sesión va a la vista; lo más antiguo, aparte para
+ * que no lo tape. Al cerrar una sesión los pendientes se trasladan a ella, así que
+ * no basta con mirar a qué sesión pertenecen: cuenta cuándo se crearon.
+ */
+export function separarCompromisos<T extends Pick<CompromisoRow, "sesionId" | "creadoAt" | "noAplicaAt">>(
+  items: T[],
+  ultima: Pick<SesionRow, "id" | "iniciadaAt"> | null
+) {
+  const vigentes = items.filter((c) => !c.noAplicaAt);
+  const esReciente = (c: T) => ultima !== null && c.sesionId === ultima.id && Date.parse(c.creadoAt) >= Date.parse(ultima.iniciadaAt);
   return {
-    recientes: pendientes.filter((c) => c.sesionId === ultimaSesionId),
-    anteriores: pendientes.filter((c) => c.sesionId !== ultimaSesionId),
+    recientes: vigentes.filter(esReciente),
+    anteriores: vigentes.filter((c) => !esReciente(c)),
+    noAplican: items.filter((c) => c.noAplicaAt),
   };
 }
 

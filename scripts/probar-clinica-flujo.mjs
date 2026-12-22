@@ -67,9 +67,17 @@ await caso("mensajes de cita: el recordatorio no cambia y la confirmación aclar
 });
 
 await caso("el repaso separa lo de la última sesión de lo antiguo", () => {
-  const c = [{ id: 1, sesionId: "b" }, { id: 2, sesionId: "a" }];
-  assert.deepEqual(separarCompromisos(c, "b"), { recientes: [c[0]], anteriores: [c[1]] });
-  assert.deepEqual(separarCompromisos(c, null), { recientes: [], anteriores: c });
+  const ultima = { id: "b", iniciadaAt: "2026-12-08T16:00:00Z" };
+  const c = (id, sesionId, creadoAt, noAplicaAt = null) => ({ id, sesionId, creadoAt, noAplicaAt });
+  const items = [
+    c("nuevo", "b", "2026-12-08T17:00:00+00:00"),
+    c("trasladado", "b", "2026-10-01T17:00:00Z"), // el cierre lo movió a la última sesión, pero es antiguo
+    c("viejo", "a", "2026-10-01T17:00:00Z"),
+    c("retirado", "b", "2026-12-08T17:00:00Z", "2026-12-09T00:00:00Z"),
+  ];
+  const ids = (g) => Object.fromEntries(Object.entries(g).map(([k, v]) => [k, v.map((x) => x.id)]));
+  assert.deepEqual(ids(separarCompromisos(items, ultima)), { recientes: ["nuevo"], anteriores: ["trasladado", "viejo"], noAplican: ["retirado"] });
+  assert.deepEqual(ids(separarCompromisos(items, null)).recientes, []);
 });
 await caso("el resumen largo se corta en palabra completa y el corto queda igual", () => {
   assert.equal(recortar("texto corto"), null);
