@@ -12,8 +12,10 @@ import {
   fetchProximaCitaPorPaciente,
   fetchProximasCitas,
 } from "@/lib/clinica/citas";
+import { estaPendiente, fetchCompromisosSinCumplir } from "@/lib/clinica/compromisos";
 import { totalPorMoneda } from "@/lib/clinica/dinero";
 import { syncCitaConGoogle } from "@/lib/clinica/google-client";
+import { DIAS_PENDIENTE_ANTIGUO, esPendienteAntiguo } from "@/lib/clinica/repaso";
 import { fetchSesionesAbiertas, type SesionAbierta } from "@/lib/clinica/sesiones";
 import { pacientesSinProximaCita } from "@/lib/clinica/sin-proxima-cita";
 import { fetchUltimasSesiones } from "@/lib/clinica/ultimas-sesiones";
@@ -32,6 +34,7 @@ export function ClinicaDashboard({
   onAbrirSesion,
   onIrAPacientes,
   onIrASolicitudes,
+  onLimpiarCompromisos,
   onOpenPaciente,
   onRefrescarSolicitudes,
   pacientes,
@@ -41,6 +44,7 @@ export function ClinicaDashboard({
   onAbrirSesion: (pacienteId: string, sesionId: string) => void;
   onIrAPacientes: () => void;
   onIrASolicitudes: () => void;
+  onLimpiarCompromisos: () => void;
   /** Abre el expediente; con `iniciarCitaId` inicia (o continúa) de una vez la sesión de esa cita. */
   onOpenPaciente: (pacienteId: string, iniciarCitaId?: string) => void;
   onRefrescarSolicitudes: () => Promise<void>;
@@ -58,6 +62,7 @@ export function ClinicaDashboard({
   const [abiertas, setAbiertas] = useState<SesionAbierta[]>([]);
   const [proximaPorPaciente, setProximaPorPaciente] = useState<Record<string, string> | null>(null);
   const [ultimasSesiones, setUltimasSesiones] = useState<Record<string, string>>({});
+  const [compromisosAntiguos, setCompromisosAntiguos] = useState(0);
   const [repasoCitaId, setRepasoCitaId] = useState<string | null>(null);
   const [verTodosSinCita, setVerTodosSinCita] = useState(false);
   const ultimaCarga = useRef(0);
@@ -75,7 +80,7 @@ export function ClinicaDashboard({
     finDia.setDate(finDia.getDate() + 1);
 
     ultimaCarga.current = Date.now();
-    const [citasRes, proximasRes, sinPagarRes, sinCerrarRes, cobradasRes, abiertasRes, porPacienteRes, ultimas] = await Promise.all([
+    const [citasRes, proximasRes, sinPagarRes, sinCerrarRes, cobradasRes, abiertasRes, porPacienteRes, ultimas, compromisosRes] = await Promise.all([
       fetchCitas(inicioDia.toISOString(), finDia.toISOString()),
       // Las siguientes a partir de mañana (las de hoy ya están arriba).
       fetchProximasCitas(finDia.toISOString(), 5),
@@ -85,6 +90,7 @@ export function ClinicaDashboard({
       fetchSesionesAbiertas(),
       fetchProximaCitaPorPaciente(),
       fetchUltimasSesiones(),
+      fetchCompromisosSinCumplir(),
     ]);
 
     if (citasRes.error) {
@@ -100,6 +106,7 @@ export function ClinicaDashboard({
     setAbiertas(abiertasRes.data);
     setProximaPorPaciente(porPacienteRes.data);
     setUltimasSesiones(ultimas);
+    setCompromisosAntiguos(compromisosRes.data.filter((c) => estaPendiente(c) && esPendienteAntiguo(c)).length);
   }, []);
 
   useEffect(() => {
@@ -423,6 +430,23 @@ export function ClinicaDashboard({
             ))}
           </ul>
         </div>
+      ) : null}
+
+      {compromisosAntiguos > 0 ? (
+        <button
+          className="flex items-center justify-between gap-3 border border-white/15 bg-white/6 p-4 text-left transition hover:border-emerald-300/50"
+          data-testid="revisar-compromisos"
+          onClick={onLimpiarCompromisos}
+          type="button"
+        >
+          <span className="text-sm text-slate-200">
+            <span className="font-semibold text-white">
+              {compromisosAntiguos === 1 ? "1 compromiso o tarea lleva" : `${compromisosAntiguos} compromisos y tareas llevan`} más de {DIAS_PENDIENTE_ANTIGUO} días
+            </span>{" "}
+            sin cerrarse.
+          </span>
+          <span className="shrink-0 text-sm font-bold text-emerald-300">Revisar →</span>
+        </button>
       ) : null}
 
       <div className="grid gap-4 xl:grid-cols-2">

@@ -5,7 +5,7 @@ import { coincideBusqueda } from "../src/lib/clinica/buscar-paciente.ts";
 import { borrarBorrador, guardarBorrador, leerBorrador, resumenInicial } from "../src/lib/clinica/borrador-sesion.ts";
 import { opcionesProximaCita, redondearMediaHora } from "../src/lib/clinica/proxima-cita.ts";
 import { textoCitaAgendada, textoRecordatorioCita } from "../src/lib/clinica/recordatorio.ts";
-import { armarRepaso, recortar, separarCompromisos } from "../src/lib/clinica/repaso.ts";
+import { agruparPendientes, armarRepaso, esPendienteAntiguo, recortar, separarCompromisos } from "../src/lib/clinica/repaso.ts";
 import { pacientesSinProximaCita } from "../src/lib/clinica/sin-proxima-cita.ts";
 
 let ok = 0;
@@ -98,6 +98,14 @@ await caso("el repaso usa la última finalizada, avisa de la abierta y compara e
   assert.deepEqual(rep.alarmas.map((a) => a.id), ["r1"]);
   assert.deepEqual(armarRepaso(sesiones, [r("r1", "2026-11-01", "1111111", 1)], { r1: { opciones: { alarmaAtendida: { at: "2026-11-02" } } } }).alarmas, []);
   assert.equal(armarRepaso([], [], {}).ultima, null);
+});
+
+await caso("la limpieza agrupa por paciente: primero quien más acumula y lo más antiguo arriba", () => {
+  const c = (id, pacienteId, pacienteNombre, creadoAt) => ({ id, pacienteId, pacienteNombre, creadoAt });
+  const g = agruparPendientes([c(1, "a", "Ana", "2026-12-01T00:00:00Z"), c(2, "b", "Beto", "2026-12-05T00:00:00Z"), c(3, "b", "Beto", "2026-09-05T00:00:00Z"), c(4, "c", null, "2026-10-05T00:00:00Z")]);
+  assert.deepEqual(g.map((x) => [x.nombre, x.items.map((i) => i.id)]), [["Beto", [3, 2]], ["Ana", [1]], ["Sin nombre", [4]]]);
+  assert.ok(esPendienteAntiguo({ creadoAt: "2026-11-01T00:00:00Z" }, ahora));
+  assert.ok(!esPendienteAntiguo({ creadoAt: "2026-12-01T00:00:00Z" }, ahora));
 });
 
 console.log(`\n${ok} pruebas correctas.`);

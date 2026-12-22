@@ -28,6 +28,25 @@ export function separarCompromisos<T extends Pick<CompromisoRow, "sesionId" | "c
   };
 }
 
+export type GrupoPendientes<T> = { pacienteId: string; nombre: string; items: T[] };
+
+/** Pendientes por paciente, del más antiguo al más reciente; primero quien más acumula. */
+export function agruparPendientes<T extends Pick<CompromisoRow, "pacienteId" | "creadoAt"> & { pacienteNombre: string | null }>(items: T[]) {
+  const grupos = new Map<string, GrupoPendientes<T>>();
+  for (const item of [...items].sort((a, b) => Date.parse(a.creadoAt) - Date.parse(b.creadoAt))) {
+    const grupo = grupos.get(item.pacienteId) ?? { pacienteId: item.pacienteId, nombre: item.pacienteNombre ?? "Sin nombre", items: [] };
+    grupo.items.push(item);
+    grupos.set(item.pacienteId, grupo);
+  }
+  return [...grupos.values()].sort((a, b) => b.items.length - a.items.length || a.nombre.localeCompare(b.nombre, "es"));
+}
+
+/** Días a partir de los cuales Inicio sugiere revisar un pendiente. */
+export const DIAS_PENDIENTE_ANTIGUO = 30;
+
+export const esPendienteAntiguo = (item: Pick<CompromisoRow, "creadoAt">, ahora = new Date()) =>
+  ahora.getTime() - Date.parse(item.creadoAt) > DIAS_PENDIENTE_ANTIGUO * 86_400_000;
+
 /** Corta en una palabra completa. `null` si el texto ya es corto. */
 export function recortar(texto: string, largo = LARGO_RESUMEN) {
   const limpio = texto.trim();
