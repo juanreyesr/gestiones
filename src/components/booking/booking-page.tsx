@@ -3,6 +3,7 @@
 import { CalendarCheck2, CalendarDays, ChevronLeft, Clock, Globe, Home, Send } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { COSTO_EXTRANJERO, COSTO_GUATEMALA, estaEnGuatemala } from "@/lib/clinica/costo-consulta";
 import type { SlotPublico } from "@/lib/clinica/slots";
 import {
   mismaHoraQueConsultorio,
@@ -156,9 +157,24 @@ function SelectorZona({ zona, zonaNavegador, onCambiar }: { zona: string; zonaNa
   );
 }
 
+function CostoConsulta({ enGuatemala }: { enGuatemala: boolean }) {
+  return (
+    <div
+      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3"
+      data-testid="costo-consulta"
+    >
+      <span className="text-sm text-slate-600">
+        Costo de la consulta
+        <span className="block text-xs text-slate-500">{enGuatemala ? "Para personas en Guatemala" : "Para personas fuera de Guatemala"}</span>
+      </span>
+      <b className="text-lg text-slate-900">{enGuatemala ? COSTO_GUATEMALA : COSTO_EXTRANJERO}</b>
+    </div>
+  );
+}
+
 type Paso = "cargando" | "inactivo" | "dia" | "hora" | "datos" | "enviado";
 
-type BookingInfo = { activo: boolean; duracionMin: number; zonaHoraria: string; consentimientoTexto?: string | null };
+type BookingInfo = { activo: boolean; duracionMin: number; zonaHoraria: string; consentimientoTexto?: string | null; pais?: string | null };
 
 export function BookingPage() {
   const [paso, setPaso] = useState<Paso>("cargando");
@@ -171,6 +187,7 @@ export function BookingPage() {
   const [zonaNavegador] = useState(zonaDelNavegador);
   // Zona en la que se muestran los horarios (la del navegador, o la que elija la persona).
   const [zonaVisitante, setZonaVisitante] = useState(zonaDelNavegador);
+  const [eligioZona, setEligioZona] = useState(false);
   const [paisTelefono, setPaisTelefono] = useState(() => paisDeZona(zonaDelNavegador()));
   const [email, setEmail] = useState("");
   const [motivo, setMotivo] = useState("");
@@ -220,8 +237,11 @@ export function BookingPage() {
   const dias = useMemo(() => diasDelCalendario(Array.from(porDia.keys()).sort(), zonaVisitante), [porDia, zonaVisitante]);
   const distintaDeGuatemala = slotElegido ? !mismaHoraQueConsultorio(zonaVisitante, slotElegido.inicio) : false;
 
+  const enGuatemala = estaEnGuatemala({ zona: zonaVisitante, paisConexion: info?.pais, eligioZona });
+
   const cambiarZona = (zona: string) => {
     setZonaVisitante(zona);
+    setEligioZona(true);
     // El país del teléfono sigue a la zona mientras la persona no haya escrito su número.
     if (!telefono.trim()) setPaisTelefono(paisDeZona(zona));
     // Un día elegido puede cambiar de fecha con otra zona: se vuelve a elegir.
@@ -374,6 +394,7 @@ export function BookingPage() {
                     );
                   })}
                 </div>
+                <CostoConsulta enGuatemala={enGuatemala} />
               </div>
             )
           ) : null}
@@ -411,6 +432,7 @@ export function BookingPage() {
               {info ? (
                 <p className="text-xs text-slate-400">Cada sesión dura {info.duracionMin} minutos.</p>
               ) : null}
+              <CostoConsulta enGuatemala={enGuatemala} />
 <SelectorZona onCambiar={cambiarZona} zona={zonaVisitante} zonaNavegador={zonaNavegador} />
             </div>
           ) : null}
@@ -615,6 +637,8 @@ export function BookingPage() {
                 tabIndex={-1}
                 value={empresa}
               />
+
+              <CostoConsulta enGuatemala={enGuatemala} />
 
               {error ? <div className="rounded-lg bg-red-50 p-3 text-sm text-red-600">{error}</div> : null}
 
