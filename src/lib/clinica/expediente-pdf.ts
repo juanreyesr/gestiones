@@ -498,10 +498,11 @@ export async function exportarExpedientePdf(paciente: PacienteRow, sesiones: Ses
       doc.setFont("helvetica", "italic");
       paragraph(`Seguimiento: ${sesion.seguimiento}`);
     }
+    const textoCompromiso = (c: (typeof sesion.compromisos)[number]) => `${c.descripcion}${c.noAplicaAt ? " [ya no aplica]" : ""}`;
     const compromisos = sesion.compromisos.filter((c) => c.tipo === "compromiso");
     const tareas = sesion.compromisos.filter((c) => c.tipo === "tarea");
-    if (compromisos.length) paragraph(`Compromisos: ${compromisos.map((c) => c.descripcion).join("; ")}`);
-    if (tareas.length) paragraph(`Tareas: ${tareas.map((c) => c.descripcion).join("; ")}`);
+    if (compromisos.length) paragraph(`Compromisos: ${compromisos.map(textoCompromiso).join("; ")}`);
+    if (tareas.length) paragraph(`Tareas: ${tareas.map(textoCompromiso).join("; ")}`);
     if (sesion.propuestasIa.length) {
       paragraph(`Propuestas (IA): ${sesion.propuestasIa.map((p) => `${p.nombre} (${p.justificacion})${p.estado === "aplicada" ? " [aplicada]" : p.estado === "descartada" ? " [descartada]" : ""}`).join("; ")}`);
     }

@@ -3,14 +3,14 @@
 import { AlertTriangle, ChevronDown, ClipboardList } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
-import { fetchCompromisosPendientes, toggleCompromisoCumplido } from "@/lib/clinica/compromisos";
+import { fetchCompromisosSinCumplir } from "@/lib/clinica/compromisos";
 import { armarRepaso, recortar, type RepasoCita } from "@/lib/clinica/repaso";
 import { fetchSesionesDePaciente } from "@/lib/clinica/sesiones";
 import { claveDiaLocal, formatoFechaCorta } from "@/lib/clinica/slots";
 import type { CompromisoRow } from "@/lib/clinica/types";
 import { fetchEvaluacionesDePaciente, fetchInformesDeRespuestas } from "@/lib/evaluaciones/evaluaciones";
 import { diasDesde } from "@/lib/evaluaciones/evolucion-paciente";
-import { CompromisosPendientes } from "./compromisos-pendientes";
+import { CompromisosPendientes, type CambioCompromiso } from "./compromisos-pendientes";
 
 const TENDENCIA = {
   mejora: { texto: "mejoró", clase: "text-emerald-300" },
@@ -69,13 +69,11 @@ type Datos = { repaso: RepasoCita; pendientes: CompromisoRow[]; fallos: string[]
 
 export function RepasoDeCita({ pacienteId }: { pacienteId: string }) {
   const [datos, setDatos] = useState<Datos | null>(null);
-  const [cumplidos, setCumplidos] = useState<Set<string>>(new Set());
-  const [errorMarcar, setErrorMarcar] = useState("");
 
   const cargar = useCallback(async () => {
     const [sesiones, compromisos, evaluaciones] = await Promise.all([
       fetchSesionesDePaciente(pacienteId),
-      fetchCompromisosPendientes(pacienteId),
+      fetchCompromisosSinCumplir(pacienteId),
       fetchEvaluacionesDePaciente(pacienteId),
     ]);
     const informes = await fetchInformesDeRespuestas(evaluaciones.respuestas.map((r) => r.id));
@@ -96,23 +94,8 @@ export function RepasoDeCita({ pacienteId }: { pacienteId: string }) {
     };
   }, [cargar]);
 
-  const marcar = async (id: string) => {
-    const cumplido = !cumplidos.has(id);
-    const aplicar = (valor: boolean) =>
-      setCumplidos((actual) => {
-        const siguiente = new Set(actual);
-        if (valor) siguiente.add(id);
-        else siguiente.delete(id);
-        return siguiente;
-      });
-    setErrorMarcar("");
-    aplicar(cumplido);
-    const { error } = await toggleCompromisoCumplido(id, cumplido);
-    if (error) {
-      aplicar(!cumplido);
-      setErrorMarcar("No se pudo guardar el cambio. Revisa tu conexión e inténtalo de nuevo.");
-    }
-  };
+  const cambiarCompromiso = (id: string, cambio: CambioCompromiso) =>
+    setDatos((actual) => actual && { ...actual, pendientes: actual.pendientes.map((c) => (c.id === id ? { ...c, ...cambio } : c)) });
 
   if (!datos) return <p className="text-xs text-slate-400" role="status">Preparando el repaso…</p>;
   const { fallos, pendientes, repaso } = datos;
@@ -179,8 +162,7 @@ export function RepasoDeCita({ pacienteId }: { pacienteId: string }) {
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         {fallos.includes("compromisos") ? null : (
           <Bloque titulo="Compromisos y tareas · marca lo cumplido">
-            <CompromisosPendientes cumplidos={cumplidos} items={pendientes} onToggle={(id) => void marcar(id)} ultimaSesionId={ultima?.id ?? null} />
-            {errorMarcar ? <p className="mt-2 text-xs text-red-200" role="alert">{errorMarcar}</p> : null}
+            <CompromisosPendientes items={pendientes} onCambio={cambiarCompromiso} ultima={ultima} />
           </Bloque>
         )}
         {fallos.includes("evaluaciones") ? null : (

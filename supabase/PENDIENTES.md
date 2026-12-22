@@ -10,7 +10,7 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
   computadora y aprobar cada ventana de Supabase.
 
 ## Pendientes
-Ninguna por ahora.
+- `083_gestionesjj_compromisos_no_aplica.sql`: columna `no_aplica_at` para el botón «Ya no aplica» de los compromisos; la tarea diaria de inactivación deja de listarlos y se quita a `anon` el permiso de ejecutarla. Mientras no se aplique, el botón avisa que falta y todo lo demás funciona igual.
 
 ## Aplicadas
 | Migración | Fecha | Verificación |
