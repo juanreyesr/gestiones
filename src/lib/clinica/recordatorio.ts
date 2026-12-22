@@ -30,13 +30,22 @@ export function formatear(inicioIso: string, zona: string) {
  * nadie se conecte una hora antes o despues.
  */
 export function textoRecordatorioCita(nombreCompleto: string, inicioIso: string, zonaPaciente: string = ZONA_CONSULTORIO) {
+  return textoDeCita("te recuerdo tu cita", nombreCompleto, inicioIso, zonaPaciente);
+}
+
+/** Texto para confirmarle al paciente la cita que se le acaba de agendar. */
+export function textoCitaAgendada(nombreCompleto: string, inicioIso: string, zonaPaciente: string = ZONA_CONSULTORIO) {
+  return textoDeCita("tu próxima cita quedó agendada para", nombreCompleto, inicioIso, zonaPaciente);
+}
+
+function textoDeCita(asunto: string, nombreCompleto: string, inicioIso: string, zonaPaciente: string) {
   const nombre = nombreCompleto.split(" ")[0];
   const saludo = nombre ? `Hola ${nombre}, ` : "Hola, ";
   const local = formatear(inicioIso, zonaPaciente);
   const aclaracion = mismaHoraQueConsultorio(zonaPaciente, inicioIso)
     ? ""
     : ` (hora de ${nombreZona(zonaPaciente).replace(/\s*\(.*?\)/g, "")}; en Guatemala serán las ${formatear(inicioIso, ZONA_CONSULTORIO).hora})`;
-  const frase = `${saludo}te recuerdo tu cita el ${local.fecha} a las ${local.hora}${aclaracion}`;
+  const frase = `${saludo}${asunto} el ${local.fecha} a las ${local.hora}${aclaracion}`;
   // "3:00 p. m." ya termina en punto: no se agrega otro.
   return `${frase}${frase.endsWith(".") ? "" : "."} Si no puedes asistir, avísame con anticipación. ¡Gracias!`;
 }

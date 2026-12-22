@@ -1,12 +1,13 @@
 "use client";
 
 import { CalendarPlus, X } from "lucide-react";
-import { useMemo, useState } from "react";
-import { actualizarCita, crearCita, type CitaPayload } from "@/lib/clinica/citas";
+import { useEffect, useMemo, useState } from "react";
+import { actualizarCita, crearCita, fetchCitas, type CitaPayload } from "@/lib/clinica/citas";
 import { syncCitaConGoogle } from "@/lib/clinica/google-client";
 import { claveDiaLocal, formatoHora, seTraslapan } from "@/lib/clinica/slots";
 import type { CitaModalidad, CitaRow, PacienteRow } from "@/lib/clinica/types";
 import { ModalPortal } from "../modal-portal";
+import { SelectorPaciente } from "./selector-paciente";
 import { BTN_GHOST, BTN_PRIMARY, Field } from "./ui";
 import { CampoFechaHora } from "@/components/campo-fecha";
 
@@ -18,16 +19,23 @@ function toLocalInputValue(iso: string) {
 export function CitaForm({
   cita,
   citasExistentes,
+  duracionSugerida = 50,
   inicioSugerido,
+  modalidadSugerida = "presencial",
   onClose,
   onSaved,
+  pacienteInicialId = "",
   pacientes,
 }: {
   cita: CitaRow | null;
   citasExistentes: CitaRow[];
+  duracionSugerida?: number;
   inicioSugerido: Date | null;
+  modalidadSugerida?: CitaModalidad;
   onClose: () => void;
-  onSaved: () => void;
+  /** Recibe el inicio (ISO) de la cita guardada. */
+  onSaved: (inicio: string) => void;
+  pacienteInicialId?: string;
   pacientes: PacienteRow[];
 }) {
   const inicioInicial = cita
@@ -38,15 +46,15 @@ export function CitaForm({
 
   const duracionInicial = cita
     ? Math.round((new Date(cita.fin).getTime() - new Date(cita.inicio).getTime()) / 60000)
-    : 50;
+    : duracionSugerida;
 
-  const [pacienteId, setPacienteId] = useState(cita?.pacienteId ?? "");
+  const [pacienteId, setPacienteId] = useState(cita?.pacienteId ?? pacienteInicialId);
   const [sinPaciente, setSinPaciente] = useState(Boolean(cita && !cita.pacienteId));
   const [contactoNombre, setContactoNombre] = useState(cita?.contactoNombre ?? "");
   const [contactoTelefono, setContactoTelefono] = useState(cita?.contactoTelefono ?? "");
   const [inicio, setInicio] = useState(inicioInicial);
   const [duracion, setDuracion] = useState(duracionInicial);
-  const [modalidad, setModalidad] = useState<CitaModalidad>(cita?.modalidad ?? "presencial");
+  const [modalidad, setModalidad] = useState<CitaModalidad>(cita?.modalidad ?? modalidadSugerida);
   const [motivo, setMotivo] = useState(cita?.motivo ?? "");
   const [notas, setNotas] = useState(cita?.notas ?? "");
   const [saving, setSaving] = useState(false);
@@ -59,18 +67,33 @@ export function CitaForm({
     return new Date(inicioDate.getTime() + duracion * 60000).toISOString();
   }, [inicio, duracion]);
 
+  // Citas del día elegido: las que recibe el formulario son solo las de la semana en pantalla.
+  const dia = inicio.slice(0, 10);
+  const [citasDelDia, setCitasDelDia] = useState<CitaRow[]>([]);
+  useEffect(() => {
+    if (!dia) return;
+    let vigente = true;
+    const desde = new Date(`${dia}T00:00:00`);
+    const hasta = new Date(desde);
+    hasta.setDate(hasta.getDate() + 1);
+    void fetchCitas(desde.toISOString(), hasta.toISOString()).then(({ data }) => vigente && setCitasDelDia(data));
+    return () => {
+      vigente = false;
+    };
+  }, [dia]);
+
   const traslape = useMemo(() => {
     if (!inicio || !finIso) return null;
     const inicioIso = new Date(inicio).toISOString();
     return (
-      citasExistentes.find(
+      [...citasExistentes, ...citasDelDia].find(
         (existente) =>
           existente.id !== cita?.id &&
           (existente.estado === "pendiente" || existente.estado === "confirmada") &&
           seTraslapan(inicioIso, finIso, existente.inicio, existente.fin)
       ) ?? null
     );
-  }, [cita?.id, citasExistentes, finIso, inicio]);
+  }, [cita?.id, citasDelDia, citasExistentes, finIso, inicio]);
 
   const puedeGuardar =
     Boolean(inicio && finIso) && (sinPaciente ? contactoNombre.trim().length > 0 : pacienteId.length > 0);
@@ -101,7 +124,7 @@ export function CitaForm({
         return;
       }
       void syncCitaConGoogle(cita.id, "update");
-      onSaved();
+      onSaved(payload.inicio);
       return;
     }
 
@@ -112,7 +135,7 @@ export function CitaForm({
       return;
     }
     void syncCitaConGoogle(id, "create");
-    onSaved();
+    onSaved(payload.inicio);
   };
 
   return (
@@ -158,16 +181,11 @@ export function CitaForm({
                 </Field>
               </div>
             ) : (
-              <Field label="Paciente *">
-                <select className="field" onChange={(event) => setPacienteId(event.target.value)} value={pacienteId}>
-                  <option value="">Selecciona un paciente</option>
-                  {pacientes.map((paciente) => (
-                    <option key={paciente.id} value={paciente.id}>
-                      {paciente.nombre}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+              // Sin <label>: contiene botones y un toque en el texto los activaría.
+              <div className="grid gap-1.5">
+                <span className="text-xs font-semibold uppercase text-slate-400">Paciente *</span>
+                <SelectorPaciente onChange={setPacienteId} pacientes={pacientes} value={pacienteId} />
+              </div>
             )}
 
             <div className="grid gap-4 sm:grid-cols-2">

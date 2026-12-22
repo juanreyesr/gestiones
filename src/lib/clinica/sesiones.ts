@@ -81,7 +81,8 @@ export async function fetchSesionesDePaciente(pacienteId: string) {
   return { data: ((data ?? []) as unknown as RawSesion[]).map(mapSesion), error: null };
 }
 
-export async function fetchSesionEnCurso(pacienteId: string) {
+/** Sesión abierta del paciente: la indicada en `preferidaId` si sigue abierta; si no, la más reciente. */
+export async function fetchSesionEnCurso(pacienteId: string, preferidaId?: string | null) {
   const supabase = getSupabaseClient();
   if (!supabase) return { data: null as SesionRow | null, error: "Faltan las variables de Supabase." };
 
@@ -91,20 +92,47 @@ export async function fetchSesionEnCurso(pacienteId: string) {
     .eq("paciente_id", pacienteId)
     .eq("estado", "en_curso")
     .order("iniciada_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .limit(20);
 
   if (error) return { data: null as SesionRow | null, error: error.message };
-  return { data: data ? mapSesion(data as unknown as RawSesion) : null, error: null };
+  const abiertas = (data ?? []) as unknown as RawSesion[];
+  const elegida = abiertas.find((sesion) => sesion.id === preferidaId) ?? abiertas[0];
+  return { data: elegida ? mapSesion(elegida) : null, error: null };
 }
 
-export async function iniciarSesion(pacienteId: string, citaId?: string | null) {
+export type SesionAbierta = { id: string; pacienteId: string; pacienteNombre: string; iniciadaAt: string };
+
+/** Sesiones que se iniciaron y no se han finalizado, de todos los pacientes. */
+export async function fetchSesionesAbiertas() {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { data: [] as SesionAbierta[], error: "Faltan las variables de Supabase." };
+  const { data, error } = await supabase
+    .from("gestionesjj_sesiones")
+    .select("id,paciente_id,iniciada_at,gestionesjj_pacientes(nombre)")
+    .eq("estado", "en_curso")
+    .order("iniciada_at", { ascending: false })
+    .limit(50);
+  if (error) return { data: [] as SesionAbierta[], error: error.message };
+  type Fila = { id: string; paciente_id: string; iniciada_at: string; gestionesjj_pacientes: { nombre: string } | null };
+  return {
+    data: ((data ?? []) as unknown as Fila[]).map((fila) => ({
+      id: fila.id,
+      pacienteId: fila.paciente_id,
+      pacienteNombre: fila.gestionesjj_pacientes?.nombre ?? "Sin nombre",
+      iniciadaAt: fila.iniciada_at,
+    })),
+    error: null as string | null,
+  };
+}
+
+/** `fechaIso`: fecha de la sesión si se registra después (cita de un día anterior); por defecto, ahora. */
+export async function iniciarSesion(pacienteId: string, citaId?: string | null, fechaIso?: string | null) {
   const supabase = getSupabaseClient();
   if (!supabase) return { id: null as string | null, error: "Faltan las variables de Supabase." };
 
   const { data, error } = await supabase
     .from("gestionesjj_sesiones")
-    .insert({ paciente_id: pacienteId, cita_id: citaId ?? null })
+    .insert({ paciente_id: pacienteId, cita_id: citaId ?? null, ...(fechaIso ? { iniciada_at: fechaIso } : {}) })
     .select("id")
     .single();
 
@@ -165,6 +193,35 @@ export async function finalizarSesion(input: FinalizarSesionInput) {
 
   if (sesionError) return { error: sesionError.message };
 
+  if (input.compromisosCumplidosIds.length > 0) {
+    const { error } = await supabase
+      .from("gestionesjj_compromisos")
+      .update({ cumplido: true, cumplido_en_sesion_id: input.sesionId })
+      .in("id", input.compromisosCumplidosIds);
+    if (error) return { error: error.message };
+  }
+
+  // Trasladar a esta sesión los compromisos/tareas previos que se decidió seguir
+  // (permanecen sin cumplir, pero ahora "cuelgan" de la sesión actual).
+  if (input.seguimientoIds.length > 0) {
+    const { error } = await supabase
+      .from("gestionesjj_compromisos")
+      .update({ sesion_id: input.sesionId })
+      .in("id", input.seguimientoIds);
+    if (error) return { error: error.message };
+  }
+
+  if (input.citaId) {
+    const { error } = await supabase
+      .from("gestionesjj_citas")
+      .update({ estado: "completada" })
+      .eq("id", input.citaId)
+      .in("estado", ["pendiente", "confirmada"]);
+    if (error) return { error: error.message };
+  }
+
+  // Al final a propósito: es el único paso que se duplicaría si algo falla y se
+  // vuelve a tocar «Guardar y finalizar»; los anteriores se pueden repetir.
   const nuevos = [
     ...input.compromisos.map((descripcion, index) => ({
       sesion_id: input.sesionId,
@@ -185,32 +242,6 @@ export async function finalizarSesion(input: FinalizarSesionInput) {
   if (nuevos.length > 0) {
     const { error } = await supabase.from("gestionesjj_compromisos").insert(nuevos);
     if (error) return { error: error.message };
-  }
-
-  if (input.compromisosCumplidosIds.length > 0) {
-    const { error } = await supabase
-      .from("gestionesjj_compromisos")
-      .update({ cumplido: true, cumplido_en_sesion_id: input.sesionId })
-      .in("id", input.compromisosCumplidosIds);
-    if (error) return { error: error.message };
-  }
-
-  // Trasladar a esta sesión los compromisos/tareas previos que se decidió seguir
-  // (permanecen sin cumplir, pero ahora "cuelgan" de la sesión actual).
-  if (input.seguimientoIds.length > 0) {
-    const { error } = await supabase
-      .from("gestionesjj_compromisos")
-      .update({ sesion_id: input.sesionId })
-      .in("id", input.seguimientoIds);
-    if (error) return { error: error.message };
-  }
-
-  if (input.citaId) {
-    await supabase
-      .from("gestionesjj_citas")
-      .update({ estado: "completada" })
-      .eq("id", input.citaId)
-      .in("estado", ["pendiente", "confirmada"]);
   }
 
   return { error: null };

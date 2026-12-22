@@ -22,7 +22,8 @@
     "test:mcea": "node --experimental-strip-types --no-warnings --import ./scripts/ts-resolver.mjs scripts/probar-mcea.mjs",
     "test:fichas": "node --experimental-strip-types --no-warnings --import ./scripts/ts-resolver.mjs scripts/probar-fichas.mjs",
     "test:bibliotecas": "node --experimental-strip-types --no-warnings --import ./scripts/ts-resolver.mjs scripts/probar-bibliotecas.mjs",
-    "test:seguimientos": "node --experimental-strip-types --no-warnings --import ./scripts/ts-resolver.mjs scripts/probar-seguimientos.mjs"
+    "test:seguimientos": "node --experimental-strip-types --no-warnings --import ./scripts/ts-resolver.mjs scripts/probar-seguimientos.mjs",
+    "test:clinica": "node --experimental-strip-types --no-warnings --import ./scripts/ts-resolver.mjs scripts/probar-clinica-flujo.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.110.0",

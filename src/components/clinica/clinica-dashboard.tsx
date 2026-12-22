@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, Check, ChevronRight, CircleDollarSign, Clock, Inbox, NotebookPen, Users, X } from "lucide-react";
+import { CalendarDays, CalendarPlus, Check, ChevronRight, CircleDollarSign, Clock, Inbox, NotebookPen, Play, Users, X } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -9,27 +9,40 @@ import {
   fetchCitasSinCerrar,
   fetchCitasSinPagar,
   fetchCobradasDelMes,
+  fetchProximaCitaPorPaciente,
   fetchProximasCitas,
 } from "@/lib/clinica/citas";
 import { totalPorMoneda } from "@/lib/clinica/dinero";
 import { syncCitaConGoogle } from "@/lib/clinica/google-client";
-import { formatoFechaHora, formatoHora } from "@/lib/clinica/slots";
+import { fetchSesionesAbiertas, type SesionAbierta } from "@/lib/clinica/sesiones";
+import { pacientesSinProximaCita } from "@/lib/clinica/sin-proxima-cita";
+import { fetchUltimasSesiones } from "@/lib/clinica/ultimas-sesiones";
+import { formatoFechaCorta, formatoFechaHora, formatoHora } from "@/lib/clinica/slots";
 import type { CitaEstado, CitaRow, PacienteRow } from "@/lib/clinica/types";
 import { CitaDetalleModal, MotivoEstadoModal } from "./agenda-view";
+import { BotonWhatsAppPaciente } from "./boton-whatsapp-paciente";
 import { MontoCita, PagadaCheckbox } from "./pagos";
 import { CitaBadge, EmptyState, Metric, SectionCard } from "./ui";
 
+const REFRESCO_MS = 60_000;
+const MAX_SIN_CITA = 5;
+
 export function ClinicaDashboard({
+  onAbrirSesion,
   onIrAPacientes,
   onIrASolicitudes,
   onOpenPaciente,
+  onRefrescarSolicitudes,
   pacientes,
   solicitudesPendientes,
 }: {
+  /** Abre una sesión que quedó sin finalizar. */
+  onAbrirSesion: (pacienteId: string, sesionId: string) => void;
   onIrAPacientes: () => void;
   onIrASolicitudes: () => void;
   /** Abre el expediente; con `iniciarCitaId` inicia (o continúa) de una vez la sesión de esa cita. */
   onOpenPaciente: (pacienteId: string, iniciarCitaId?: string) => void;
+  onRefrescarSolicitudes: () => Promise<void>;
   pacientes: PacienteRow[];
   solicitudesPendientes: number;
 }) {
@@ -41,6 +54,11 @@ export function ClinicaDashboard({
   const [motivoCita, setMotivoCita] = useState<{ cita: CitaRow; estado: "cancelada" | "no_asistio" } | null>(null);
   const [detalle, setDetalle] = useState<CitaRow | null>(null);
   const [proximas, setProximas] = useState<CitaRow[]>([]);
+  const [abiertas, setAbiertas] = useState<SesionAbierta[]>([]);
+  const [proximaPorPaciente, setProximaPorPaciente] = useState<Record<string, string> | null>(null);
+  const [ultimasSesiones, setUltimasSesiones] = useState<Record<string, string>>({});
+  const [verTodosSinCita, setVerTodosSinCita] = useState(false);
+  const ultimaCarga = useRef(0);
   const agendaRef = useRef<HTMLDivElement>(null);
   const pagosRef = useRef<HTMLDivElement>(null);
 
@@ -54,13 +72,17 @@ export function ClinicaDashboard({
     const finDia = new Date(inicioDia);
     finDia.setDate(finDia.getDate() + 1);
 
-    const [citasRes, proximasRes, sinPagarRes, sinCerrarRes, cobradasRes] = await Promise.all([
+    ultimaCarga.current = Date.now();
+    const [citasRes, proximasRes, sinPagarRes, sinCerrarRes, cobradasRes, abiertasRes, porPacienteRes, ultimas] = await Promise.all([
       fetchCitas(inicioDia.toISOString(), finDia.toISOString()),
       // Las siguientes a partir de mañana (las de hoy ya están arriba).
       fetchProximasCitas(finDia.toISOString(), 5),
       fetchCitasSinPagar(),
       fetchCitasSinCerrar(),
       fetchCobradasDelMes(),
+      fetchSesionesAbiertas(),
+      fetchProximaCitaPorPaciente(),
+      fetchUltimasSesiones(),
     ]);
 
     if (citasRes.error) {
@@ -73,12 +95,31 @@ export function ClinicaDashboard({
     setSinPagar(sinPagarRes.data);
     setSinCerrar(sinCerrarRes.data);
     setCobradasMes(cobradasRes.data);
+    setAbiertas(abiertasRes.data);
+    setProximaPorPaciente(porPacienteRes.data);
+    setUltimasSesiones(ultimas);
   }, []);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data load on mount
     void cargar();
   }, [cargar]);
+
+  // Al volver al panel (p. ej. después de aprobar o cancelar desde Telegram) se actualiza solo.
+  useEffect(() => {
+    const alVolver = () => {
+      if (document.visibilityState !== "visible" || Date.now() - ultimaCarga.current < REFRESCO_MS) return;
+      void cargar();
+      void onRefrescarSolicitudes();
+    };
+    document.addEventListener("visibilitychange", alVolver);
+    return () => document.removeEventListener("visibilitychange", alVolver);
+  }, [cargar, onRefrescarSolicitudes]);
+
+  const sinProximaCita = useMemo(
+    () => pacientesSinProximaCita(pacientes, ultimasSesiones, proximaPorPaciente),
+    [pacientes, proximaPorPaciente, ultimasSesiones]
+  );
 
   const activas = useMemo(
     () => citasHoy.filter((cita) => cita.estado === "pendiente" || cita.estado === "confirmada"),
@@ -132,6 +173,18 @@ export function ClinicaDashboard({
           {cita.motivo ? <span className="mt-0.5 block truncate text-xs text-slate-400">{cita.motivo}</span> : null}
         </button>
         <div className="flex flex-wrap items-center gap-2">
+          {!conFecha && cita.pacienteId && (cita.estado === "pendiente" || cita.estado === "confirmada") ? (
+            <button
+              className="flex items-center gap-1 border border-emerald-300/60 bg-emerald-300/15 px-2.5 py-1.5 text-xs font-bold text-emerald-100 transition hover:bg-emerald-300/25"
+              data-testid="iniciar-sesion-hoy"
+              onClick={() => onOpenPaciente(cita.pacienteId as string, cita.id)}
+              title="Abrir las notas de esta cita"
+              type="button"
+            >
+              <Play className="h-3.5 w-3.5" />
+              Iniciar sesión
+            </button>
+          ) : null}
           <CitaBadge estado={cita.estado} />
           {conPago && !conFecha ? <PagadaCheckbox key={`${cita.id}-${cita.pagada}`} cita={cita} onChanged={() => void cargar()} /> : null}
           {!conFecha && (cita.estado === "pendiente" || cita.estado === "confirmada") ? (
@@ -149,12 +202,13 @@ export function ClinicaDashboard({
           {!conFecha && cita.estado === "confirmada" ? (
             <button
               aria-label="Marcar completada"
-              className="border border-sky-300/40 bg-sky-300/10 p-1.5 text-sky-200 transition hover:bg-sky-300/20"
+              className="flex items-center gap-1 border border-sky-300/40 bg-sky-300/10 px-2 py-1.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-300/20"
               onClick={() => handleCompletar(cita)}
               title="Marcar completada"
               type="button"
             >
               <Check className="h-4 w-4" />
+              Atendida
             </button>
           ) : null}
         </div>
@@ -207,7 +261,7 @@ export function ClinicaDashboard({
       ) : null}
       {error ? <div className="border border-red-400/40 bg-red-400/10 p-3 text-sm text-red-200">{error}</div> : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Metric
           detail={activas.length === 1 ? "cita activa" : "citas activas"}
           icon={CalendarDays}
@@ -238,6 +292,17 @@ export function ClinicaDashboard({
         />
       </div>
 
+      {/* Lo primero al abrir la clínica, también en el teléfono: las citas de hoy. */}
+      <div className="scroll-mt-4" ref={agendaRef}>
+        <SectionCard title="Agenda de hoy">
+          {citasHoy.length === 0 ? (
+            <EmptyState>No tienes citas programadas para hoy.</EmptyState>
+          ) : (
+            <div className="grid gap-2">{citasHoy.map((cita) => filaCita(cita, false))}</div>
+          )}
+        </SectionCard>
+      </div>
+
       {solicitudesPendientes > 0 ? (
         <button
           className="flex items-center justify-between border border-amber-300/40 bg-amber-300/10 p-4 text-left transition hover:bg-amber-300/15"
@@ -250,6 +315,31 @@ export function ClinicaDashboard({
           </span>
           <span className="text-sm font-bold text-amber-300">Revisar →</span>
         </button>
+      ) : null}
+
+      {abiertas.length > 0 ? (
+        <div className="grid gap-2 border border-sky-300/40 bg-sky-300/10 p-4" data-testid="sesiones-abiertas">
+          <div className="flex items-center gap-2 text-sm font-semibold text-sky-100">
+            <NotebookPen className="h-4 w-4" />
+            {abiertas.length === 1 ? "Una sesión sin finalizar" : `${abiertas.length} sesiones sin finalizar`}
+          </div>
+          <ul className="grid gap-2">
+            {abiertas.map((sesion) => (
+              <li className="flex flex-wrap items-center justify-between gap-2 border border-white/10 bg-black/20 p-2.5" key={sesion.id}>
+                <span className="text-sm text-slate-200">
+                  <span className="font-semibold text-white">{sesion.pacienteNombre}</span> · {formatoFechaHora(sesion.iniciadaAt)}
+                </span>
+                <button
+                  className="border border-sky-300/50 bg-sky-300/10 px-2.5 py-1.5 text-xs font-semibold text-sky-100 transition hover:bg-sky-300/20"
+                  onClick={() => onAbrirSesion(sesion.pacienteId, sesion.id)}
+                  type="button"
+                >
+                  Continuar
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
 
       {sinCerrar.length > 0 ? (
@@ -326,26 +416,53 @@ export function ClinicaDashboard({
       ) : null}
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <div className="scroll-mt-4" ref={agendaRef}>
-          <SectionCard title="Agenda de hoy">
-            {citasHoy.length === 0 ? (
-              <EmptyState>No tienes citas programadas para hoy.</EmptyState>
-            ) : (
-              <div className="grid gap-2">{citasHoy.map((cita) => filaCita(cita, false))}</div>
-            )}
-          </SectionCard>
-          <div className="mt-4">
-            <SectionCard title="Próximos 5 pacientes">
-              {proximas.length === 0 ? (
-                <EmptyState>No hay más citas agendadas.</EmptyState>
-              ) : (
-                <div className="grid gap-2" data-testid="proximos-pacientes">{proximas.map((cita) => filaCita(cita, true))}</div>
-              )}
-            </SectionCard>
-          </div>
-        </div>
+        <SectionCard title="Próximos 5 pacientes">
+          {proximas.length === 0 ? (
+            <EmptyState>No hay más citas agendadas.</EmptyState>
+          ) : (
+            <div className="grid content-start gap-2" data-testid="proximos-pacientes">{proximas.map((cita) => filaCita(cita, true))}</div>
+          )}
+        </SectionCard>
 
         <div className="scroll-mt-4" ref={pagosRef}>
+          {sinProximaCita.length > 0 ? (
+            <div className="mb-4" data-testid="sin-proxima-cita">
+              <SectionCard title={`Sin próxima cita (${sinProximaCita.length})`}>
+                <p className="mb-2 text-xs text-slate-400">Pacientes activos con sesión en los últimos 60 días y sin cita agendada.</p>
+                <ul className="grid gap-2">
+                  {(verTodosSinCita ? sinProximaCita : sinProximaCita.slice(0, MAX_SIN_CITA)).map(({ paciente, ultimaSesion }) => (
+                    <li className="flex flex-wrap items-center justify-between gap-2 border border-white/10 bg-white/4 p-2.5" key={paciente.id}>
+                      <span className="min-w-0 text-sm font-semibold text-white">
+                        {paciente.nombre}
+                        <span className="block text-xs font-normal text-slate-400">Última sesión: {formatoFechaCorta(ultimaSesion)}</span>
+                      </span>
+                      <span className="flex items-center gap-2">
+                        <BotonWhatsAppPaciente paciente={paciente} />
+                        <button
+                          className="flex items-center gap-1 border border-emerald-300/50 bg-emerald-300/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-300/20"
+                          onClick={() => onOpenPaciente(paciente.id)}
+                          title="Abrir el expediente con las fechas sugeridas"
+                          type="button"
+                        >
+                          <CalendarPlus className="h-3.5 w-3.5" />
+                          Agendar
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {sinProximaCita.length > MAX_SIN_CITA ? (
+                  <button
+                    className="mt-2 text-xs font-semibold text-emerald-300 hover:underline"
+                    onClick={() => setVerTodosSinCita(!verTodosSinCita)}
+                    type="button"
+                  >
+                    {verTodosSinCita ? "Ver menos" : `Ver los ${sinProximaCita.length}`}
+                  </button>
+                ) : null}
+              </SectionCard>
+            </div>
+          ) : null}
           <SectionCard title="Pendientes de pago">
             {pagosPorPaciente.length === 0 ? (
               <EmptyState>Todas las citas atendidas están pagadas.</EmptyState>

@@ -2,7 +2,7 @@
 
 import { CalendarDays, Inbox, LayoutDashboard, Settings2, Users } from "lucide-react";
 import type React from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchPacientes } from "@/lib/clinica/pacientes";
 import { contarSolicitudesPendientes } from "@/lib/clinica/solicitudes";
 import { fetchUltimasSesiones } from "@/lib/clinica/ultimas-sesiones";
@@ -19,7 +19,26 @@ import { SolicitudesView } from "./solicitudes-view";
 import { BTN_GHOST } from "./ui";
 
 type ClinicaTab = "dashboard" | "pacientes" | "agenda" | "solicitudes" | "configuracion";
-type PacientesScreen = { view: "lista" } | { view: "nuevo" } | { view: "expediente"; pacienteId: string; iniciarCitaId?: string };
+type Origen = "dashboard" | "pacientes" | "agenda";
+type PacientesScreen =
+  | { view: "lista" }
+  | { view: "nuevo" }
+  | {
+      view: "expediente";
+      pacienteId: string;
+      /** Distingue cada apertura: abrir otra cita del mismo paciente vuelve a cargar el expediente. */
+      apertura: number;
+      /** Desde dónde se abrió, para que «Volver» regrese ahí. */
+      origen: Origen;
+      iniciarCitaId?: string;
+      abrirSesionId?: string;
+    };
+
+const TEXTO_VOLVER: Record<Origen, string> = {
+  dashboard: "Volver al inicio de la clínica",
+  pacientes: "Volver a pacientes",
+  agenda: "Volver a la agenda",
+};
 
 function ClinicaTabs({
   onChange,
@@ -95,8 +114,10 @@ export function ClinicaView() {
     void cargarBadge();
   }, [cargarPacientes, cargarBadge]);
 
-  const openPaciente = (pacienteId: string, iniciarCitaId?: string) => {
-    setPacientesScreen({ view: "expediente", pacienteId, iniciarCitaId });
+  const aperturas = useRef(0);
+  const openPaciente = (origen: Origen, pacienteId: string, accion: { iniciarCitaId?: string; abrirSesionId?: string } = {}) => {
+    aperturas.current += 1;
+    setPacientesScreen({ view: "expediente", pacienteId, apertura: aperturas.current, origen, ...accion });
     setTab("pacientes");
   };
 
@@ -123,7 +144,9 @@ export function ClinicaView() {
             setTab("pacientes");
           }}
           onIrASolicitudes={() => setTab("solicitudes")}
-          onOpenPaciente={openPaciente}
+          onAbrirSesion={(pacienteId, abrirSesionId) => openPaciente("dashboard", pacienteId, { abrirSesionId })}
+          onOpenPaciente={(pacienteId, iniciarCitaId) => openPaciente("dashboard", pacienteId, { iniciarCitaId })}
+          onRefrescarSolicitudes={cargarBadge}
           pacientes={pacientes}
           solicitudesPendientes={solicitudesPendientes}
         />
@@ -135,7 +158,7 @@ export function ClinicaView() {
             loading={loadingPacientes}
             onChanged={() => void cargarPacientes()}
             onNuevo={() => setPacientesScreen({ view: "nuevo" })}
-            onOpen={(paciente) => setPacientesScreen({ view: "expediente", pacienteId: paciente.id })}
+            onOpen={(paciente) => openPaciente("pacientes", paciente.id)}
             pacientes={pacientes}
             ultimasSesiones={ultimasSesiones}
           />
@@ -148,7 +171,7 @@ export function ClinicaView() {
             <PacienteForm
               onSaved={(id) => {
                 void cargarPacientes();
-                setPacientesScreen({ view: "expediente", pacienteId: id });
+                openPaciente("pacientes", id);
               }}
               paciente={null}
             />
@@ -156,18 +179,33 @@ export function ClinicaView() {
         ) : (
           <PacienteExpediente
             onDatosGuardados={() => void cargarPacientes()}
+            abrirSesionId={pacientesScreen.abrirSesionId}
+            iniciarCitaId={pacientesScreen.iniciarCitaId}
+            key={pacientesScreen.apertura}
+            // La orden de iniciar o abrir la sesión se usa una sola vez: si quedara guardada,
+            // al cambiar de pestaña y volver se crearía otra sesión vacía de la misma cita.
+            onAccionUsada={() =>
+              setPacientesScreen((actual) =>
+                actual.view === "expediente" ? { ...actual, iniciarCitaId: undefined, abrirSesionId: undefined } : actual
+              )
+            }
             onVolver={() => {
+              setTab(pacientesScreen.origen);
               setPacientesScreen({ view: "lista" });
               void cargarPacientes();
             }}
-            iniciarCitaId={pacientesScreen.iniciarCitaId}
-            key={`${pacientesScreen.pacienteId}-${pacientesScreen.iniciarCitaId ?? ""}`}
+            textoVolver={TEXTO_VOLVER[pacientesScreen.origen]}
             pacienteId={pacientesScreen.pacienteId}
           />
         )
       ) : null}
 
-      {tab === "agenda" ? <AgendaView pacientes={pacientes} /> : null}
+      {tab === "agenda" ? (
+        <AgendaView
+          onOpenPaciente={(pacienteId, iniciarCitaId) => openPaciente("agenda", pacienteId, { iniciarCitaId })}
+          pacientes={pacientes}
+        />
+      ) : null}
 
       {tab === "solicitudes" ? (
         <SolicitudesView

@@ -20,6 +20,7 @@ function falsoAdmin(tablas) {
       delete() { op = "delete"; return q; },
       eq(c, v) { filtros.push((f) => f[c] === v); return q; },
       lt(c, v) { filtros.push((f) => f[c] < v); return q; },
+      in(c, valores) { filtros.push((f) => valores.includes(f[c])); return q; },
       is(c, v) { filtros.push((f) => (f[c] ?? null) === v); return q; },
       or(expr) {
         const hoy = expr.match(/proxima_fecha\.lte\.(.+)$/)[1];
@@ -59,7 +60,7 @@ const caso = async (nombre, fn) => { await fn(); ok++; console.log(`✔ ${nombre
 const hoy = fechaLocal();
 const config = { chatId: 123 };
 const base = () => ({
-  gestionesjj_pacientes: [{ id: "p1", nombre: "Ana Pérez", telefono: "+502 5555 1234", pais: "GT", es_menor: false, responsables: [] }],
+  gestionesjj_pacientes: [{ id: "p1", nombre: "Ana Pérez", telefono: "+502 5555 1234", pais: "GT", estado: "activo", es_menor: false, responsables: [] }],
   gestionesjj_evaluaciones: [{ id: "ev0", token: "tok0", estado: "completa", created_at: "2026-10-01T15:00:00Z", etiqueta: null }],
   gestionesjj_evaluacion_seguimientos: [{
     id: "s1", created_by: "u1", paciente_id: "p1", instrumento: "eapi", opciones: { modulos: ["gad", "dass"] }, etiqueta: null,

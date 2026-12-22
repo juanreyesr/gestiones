@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, History, MessageCircleQuestion, NotebookPen, Sparkles, Trash2 } from "lucide-react";
+import { ArrowRight, FolderOpen, History, MessageCircleQuestion, NotebookPen, Sparkles, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CitaRow, CompromisoRow, PacienteRow, SesionModalidad, SesionRow } from "@/lib/clinica/types";
 import {
@@ -9,13 +9,16 @@ import {
   guardarNotasSesion,
   setModalidadSesion,
 } from "@/lib/clinica/sesiones";
+import { borrarBorrador, guardarBorrador, leerBorrador } from "@/lib/clinica/borrador-sesion";
 import { formatoFechaLarga, formatoHora } from "@/lib/clinica/slots";
 import { ConfirmDialog } from "../confirm-dialog";
 import { CierreForm, type CierreValues } from "./cierre-form";
 import { AvanceMetasSesion } from "./metas-paciente";
 import { IntervencionGuiada } from "./intervencion-guiada";
 import { CitasSinPagarAviso, TarifaEditor } from "./pagos";
-import { BTN_PRIMARY, SectionCard } from "./ui";
+import { BTN_GHOST, BTN_PRIMARY, SectionCard } from "./ui";
+
+const REINTENTO_MS = 5000;
 
 export function SesionActiva({
   citasSinPagar,
@@ -23,6 +26,7 @@ export function SesionActiva({
   onFinalizada,
   onDescartada,
   onPagoCambiado,
+  onVerExpediente,
   motivoCita,
   paciente,
   sesion,
@@ -33,6 +37,8 @@ export function SesionActiva({
   onFinalizada: () => void;
   onDescartada: () => void;
   onPagoCambiado: () => void;
+  /** Vuelve al expediente sin cerrar la sesión; recibe lo último escrito para poder continuarla. */
+  onVerExpediente: (cambios: Pick<SesionRow, "notas" | "modalidad" | "tema">) => void;
   /** Motivo de la cita (punto de partida de la ficha 1.1 si no hay otro). */
   motivoCita?: string | null;
   paciente: PacienteRow;
@@ -42,9 +48,9 @@ export function SesionActiva({
   const [modalidad, setModalidad] = useState<SesionModalidad | null>(sesion.modalidad);
   const [tema, setTema] = useState(sesion.tema ?? "");
   const [temaDraft, setTemaDraft] = useState(sesion.tema ?? "");
-  const [notas, setNotas] = useState(sesion.notas ?? "");
+  const [notas, setNotas] = useState(() => leerBorrador(sesion.id).notas ?? sesion.notas ?? "");
   const [guardadoNotas, setGuardadoNotas] = useState<"guardado" | "pendiente" | "error" | null>(null);
-  const [cumplidosIds, setCumplidosIds] = useState<Set<string>>(new Set());
+  const [cumplidosIds, setCumplidosIds] = useState<Set<string>>(() => new Set(leerBorrador(sesion.id).cumplidos));
   const [enCierre, setEnCierre] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -55,13 +61,45 @@ export function SesionActiva({
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const guardarNotas = useCallback(async () => {
-    const { error: saveError } = await guardarNotasSesion(sesion.id, notasRef.current);
+    const enviadas = notasRef.current;
+    const { error: saveError } = await guardarNotasSesion(sesion.id, enviadas);
+    // Si se siguió escribiendo mientras se guardaba, ya hay otro guardado en camino.
+    if (notasRef.current !== enviadas) return !saveError;
+    if (!saveError) guardarBorrador(sesion.id, { notas: undefined });
     setGuardadoNotas(saveError ? "error" : "guardado");
+    return !saveError;
   }, [sesion.id]);
+
+  // Sin conexión no se pierde nada: se reintenta solo hasta que se guarde.
+  useEffect(() => {
+    if (guardadoNotas !== "error") return;
+    const reintentar = () => void guardarNotas();
+    const intervalo = setInterval(reintentar, REINTENTO_MS);
+    window.addEventListener("online", reintentar);
+    return () => {
+      clearInterval(intervalo);
+      window.removeEventListener("online", reintentar);
+    };
+  }, [guardadoNotas, guardarNotas]);
+
+  // Notas que quedaron sin confirmar en una visita anterior a esta pantalla.
+  useEffect(() => {
+    if (leerBorrador(sesion.id).notas !== undefined) void guardarNotas();
+  }, [guardarNotas, sesion.id]);
+
+  // El navegador pide confirmación si se cierra o recarga con algo sin guardar.
+  const haySinGuardar = guardadoNotas === "pendiente" || guardadoNotas === "error" || enCierre;
+  useEffect(() => {
+    if (!haySinGuardar) return;
+    const avisar = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", avisar);
+    return () => window.removeEventListener("beforeunload", avisar);
+  }, [haySinGuardar]);
 
   const handleNotasChange = (value: string) => {
     setNotas(value);
     notasRef.current = value;
+    guardarBorrador(sesion.id, { notas: value });
     setGuardadoNotas("pendiente");
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
@@ -98,18 +136,33 @@ export function SesionActiva({
   };
 
   const toggleCumplido = (id: string) => {
-    setCumplidosIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    const next = new Set(cumplidosIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setCumplidosIds(next);
+    guardarBorrador(sesion.id, { cumplidos: Array.from(next) });
+  };
+
+  const handleVerExpediente = async () => {
+    const sinGuardar = leerBorrador(sesion.id).notas !== undefined;
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    if (sinGuardar && !(await guardarNotas())) {
+      setError("No se pudieron guardar las notas. Revisa tu conexión antes de salir de la sesión.");
+      return;
+    }
+    onVerExpediente({ notas: notasRef.current, modalidad, tema: tema || null });
   };
 
   const handleGuardarCierre = async (values: CierreValues) => {
     setSaving(true);
     setError("");
-    if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
     const { error: finError } = await finalizarSesion({
       sesionId: sesion.id,
       pacienteId: paciente.id,
@@ -129,6 +182,7 @@ export function SesionActiva({
       setError(finError);
       return;
     }
+    borrarBorrador(sesion.id);
     onFinalizada();
   };
 
@@ -141,12 +195,26 @@ export function SesionActiva({
       setError(delError);
       return;
     }
+    borrarBorrador(sesion.id);
     onDescartada();
   };
 
   const pendientes = useMemo(
     () => compromisosPendientes.filter((item) => item.sesionId !== sesion.id),
     [compromisosPendientes, sesion.id]
+  );
+  const sinCumplir = useMemo(() => pendientes.filter((item) => !cumplidosIds.has(item.id)), [cumplidosIds, pendientes]);
+
+  const botonExpediente = (
+    <button
+      className={BTN_GHOST}
+      onClick={() => void handleVerExpediente()}
+      title="Consulta el expediente sin cerrar la sesión: podrás continuarla donde quedó"
+      type="button"
+    >
+      <FolderOpen className="h-4 w-4" />
+      Ver expediente
+    </button>
   );
 
   // ---------- APERTURA: elegir modalidad ----------
@@ -221,14 +289,17 @@ export function SesionActiva({
           </div>
         </div>
 
-        <button
-          className="inline-flex w-fit items-center gap-2 text-sm font-semibold text-slate-400 transition hover:text-red-300"
-          onClick={() => setConfirmDescartar(true)}
-          type="button"
-        >
-          <Trash2 className="h-4 w-4" />
-          Descartar esta sesión
-        </button>
+        <div className="flex flex-wrap items-center gap-4">
+          {botonExpediente}
+          <button
+            className="inline-flex w-fit items-center gap-2 text-sm font-semibold text-slate-400 transition hover:text-red-300"
+            onClick={() => setConfirmDescartar(true)}
+            type="button"
+          >
+            <Trash2 className="h-4 w-4" />
+            Descartar esta sesión
+          </button>
+        </div>
 
         <ConfirmDialog
           busy={descartando}
@@ -253,9 +324,10 @@ export function SesionActiva({
           onGuardar={handleGuardarCierre}
           pacienteId={paciente.id}
           onVolver={() => setEnCierre(false)}
-          pendientes={pendientes.filter((item) => !cumplidosIds.has(item.id))}
+          pendientes={sinCumplir}
           resumenAnterior={sesionAnterior?.resumen ?? null}
           saving={saving}
+          sesionId={sesion.id}
           tema={tema || null}
         />
       </div>
@@ -275,7 +347,8 @@ export function SesionActiva({
             {modalidad === "seguimiento" ? "Seguimiento de la sesión anterior" : `Tema de hoy: ${tema}`}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {botonExpediente}
           <button
             className="inline-flex items-center gap-2 border border-white/10 bg-white/8 px-3 py-2 text-sm font-semibold text-slate-300 transition hover:border-red-400/50 hover:text-red-300"
             onClick={() => setConfirmDescartar(true)}
@@ -316,7 +389,7 @@ export function SesionActiva({
               ) : guardadoNotas === "pendiente" ? (
                 <span className="text-xs font-semibold text-slate-400">Guardando...</span>
               ) : guardadoNotas === "error" ? (
-                <span className="text-xs font-semibold text-red-300">Error al guardar</span>
+                <span className="text-xs font-semibold text-red-300">Sin guardar: reintentando...</span>
               ) : null
             }
             title="Notas de la sesión"

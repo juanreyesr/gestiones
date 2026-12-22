@@ -155,7 +155,7 @@ export function CitaDetalleModal({
     <ModalPortal>
       <div className="clinica-scope fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={onCerrar}>
         <div
-          className="w-full max-w-md border border-white/10 bg-slate-950 p-5"
+          className="max-h-[90dvh] w-full max-w-md overflow-y-auto border border-white/10 bg-slate-950 p-5"
           onClick={(event) => event.stopPropagation()}
         >
           <div className="mb-3 flex items-start justify-between gap-3">
@@ -326,14 +326,24 @@ export function CitaDetalleModal({
   );
 }
 
-export function AgendaView({ pacientes }: { pacientes: PacienteRow[] }) {
+export function AgendaView({
+  onOpenPaciente,
+  pacientes,
+}: {
+  /** Abre el expediente; con `iniciarCitaId` inicia (o continúa) la sesión de esa cita. */
+  onOpenPaciente: (pacienteId: string, iniciarCitaId?: string) => void;
+  pacientes: PacienteRow[];
+}) {
   const [semanaInicio, setSemanaInicio] = useState(() => inicioDeSemana(new Date()));
   const [citas, setCitas] = useState<CitaRow[]>([]);
   const [busy, setBusy] = useState<BusyBlock[]>([]);
   const [googleConectado, setGoogleConectado] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [vista, setVista] = useState<"semana" | "lista">("semana");
+  const [vista, setVista] = useState<"semana" | "lista">(() =>
+    // En el teléfono la semana completa no cabe: se empieza por la lista.
+    typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches ? "lista" : "semana"
+  );
   const [detalle, setDetalle] = useState<CitaRow | null>(null);
   const [editando, setEditando] = useState<CitaRow | null>(null);
   const [creandoInicio, setCreandoInicio] = useState<Date | null>(null);
@@ -650,6 +660,7 @@ export function AgendaView({ pacientes }: { pacientes: PacienteRow[] }) {
           cita={detalle}
           contacto={contactoDeCita(detalle)}
           googleConectado={googleConectado}
+          onAbrirExpediente={() => onOpenPaciente(detalle.pacienteId as string)}
           onCambiarEstado={(estado) => handleCambiarEstado(detalle, estado)}
           onCerrar={() => setDetalle(null)}
           onEditar={() => {
@@ -658,6 +669,7 @@ export function AgendaView({ pacientes }: { pacientes: PacienteRow[] }) {
             setFormAbierto(true);
           }}
           onEliminar={() => setEliminando(detalle)}
+          onIniciarSesion={() => onOpenPaciente(detalle.pacienteId as string, detalle.id)}
           onPagoCambiado={() => void cargar()}
         />
       ) : null}

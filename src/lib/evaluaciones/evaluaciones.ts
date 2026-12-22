@@ -93,7 +93,26 @@ const mapRespuesta = (r: RawRespuesta): EvaluacionRespuestaRow => ({
 
 const SIN_SUPABASE = "Faltan las variables de Supabase.";
 
-export async function fetchEvaluacionesDePaciente(pacienteId: string) {
+const consultasRecientes = new Map<string, { desde: number; promesa: ReturnType<typeof consultarEvaluaciones> }>();
+
+/**
+ * Evaluaciones y respuestas del paciente. Al abrir el expediente varias
+ * secciones las piden a la vez: las que coinciden en el mismo instante comparten
+ * una sola consulta. El margen es mínimo para que, tras guardar, siempre se lea lo nuevo.
+ */
+export function fetchEvaluacionesDePaciente(pacienteId: string) {
+  const ahora = Date.now();
+  const reciente = consultasRecientes.get(pacienteId);
+  if (reciente && ahora - reciente.desde < 30) return reciente.promesa;
+  const promesa = consultarEvaluaciones(pacienteId);
+  consultasRecientes.set(pacienteId, { desde: ahora, promesa });
+  void promesa.finally(() => {
+    if (consultasRecientes.get(pacienteId)?.promesa === promesa) consultasRecientes.delete(pacienteId);
+  });
+  return promesa;
+}
+
+async function consultarEvaluaciones(pacienteId: string) {
   const supabase = getSupabaseClient();
   if (!supabase) return { evaluaciones: [] as EvaluacionRow[], respuestas: [] as EvaluacionRespuestaRow[], error: SIN_SUPABASE };
   const [ev, resp] = await Promise.all([

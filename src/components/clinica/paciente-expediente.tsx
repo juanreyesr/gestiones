@@ -20,6 +20,9 @@ import {
   Mail,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AgendarProxima, CitaRecienAgendada } from "./agendar-proxima";
+import { ModalPortal } from "../modal-portal";
+import { redondearMediaHora, type BaseProximaCita } from "@/lib/clinica/proxima-cita";
 import { fetchCitasPorIds, fetchCitasSinPagar, fetchProximaCitaDePaciente } from "@/lib/clinica/citas";
 import { fetchCompromisosPendientes } from "@/lib/clinica/compromisos";
 import {
@@ -81,16 +84,24 @@ function DatoFicha({ label, value }: { label: string; value: string | null }) {
 }
 
 export function PacienteExpediente({
+  abrirSesionId,
   iniciarCitaId,
+  onAccionUsada,
   onDatosGuardados,
   onVolver,
   pacienteId,
+  textoVolver,
 }: {
+  /** Acceso directo desde Inicio: al cargar, abre esta sesión que quedó sin finalizar. */
+  abrirSesionId?: string;
   /** Acceso directo desde la agenda: al cargar, inicia (o continúa) la sesión de esta cita. */
   iniciarCitaId?: string;
+  /** Avisa que `iniciarCitaId` o `abrirSesionId` ya se atendió, para no repetirlo. */
+  onAccionUsada: () => void;
   onDatosGuardados: () => void;
   onVolver: () => void;
   pacienteId: string;
+  textoVolver: string;
 }) {
   const [paciente, setPaciente] = useState<PacienteRow | null>(null);
   const [sesiones, setSesiones] = useState<SesionRow[]>([]);
@@ -112,12 +123,21 @@ export function PacienteExpediente({
   // Cita (y su pago) de cada sesión del historial, por id de cita.
   const [citasDeSesiones, setCitasDeSesiones] = useState<Record<string, CitaRow>>({});
 
+  // false si no se pudo leer la próxima cita: no se ofrece agendar sobre un dato desconocido.
+  const [proximaConocida, setProximaConocida] = useState(false);
+  const [sesionGuardada, setSesionGuardada] = useState(false);
+  const [recienAgendada, setRecienAgendada] = useState<string | null>(null);
+  // Cita que se quiere iniciar cuando hay otra sesión sin finalizar: se pregunta cuál.
+  const [citaPorDecidir, setCitaPorDecidir] = useState<CitaRow | null>(null);
+  // Sesión abierta con la que se está trabajando (el paciente puede tener otra anterior sin finalizar).
+  const sesionPreferida = useRef<string | null>(abrirSesionId ?? null);
+
   const cargar = useCallback(async () => {
     setLoading(true);
     const [pacienteRes, sesionesRes, enCursoRes, compromisosRes, citaRes, sinPagarRes, consentimientosRes] = await Promise.all([
       fetchPaciente(pacienteId),
       fetchSesionesDePaciente(pacienteId),
-      fetchSesionEnCurso(pacienteId),
+      fetchSesionEnCurso(pacienteId, sesionPreferida.current),
       fetchCompromisosPendientes(pacienteId),
       fetchProximaCitaDePaciente(pacienteId),
       fetchCitasSinPagar(pacienteId),
@@ -139,6 +159,7 @@ export function PacienteExpediente({
     setSesionEnCurso(enCursoRes.data);
     setCompromisos(compromisosRes.data);
     setProximaCita(citaRes.data);
+    setProximaConocida(!citaRes.error);
     setCitasSinPagar(sinPagarRes.data);
     setConsentimientos(consentimientosRes.data);
   }, [pacienteId]);
@@ -164,12 +185,33 @@ export function PacienteExpediente({
     [proximaCita, citasDeSesiones]
   );
 
+  // Última cita atendida (o, si no hubo, la hora de la última sesión): de ahí se propone la próxima.
+  const baseProxima = useMemo<BaseProximaCita | null>(() => {
+    const ultima = sesiones[0];
+    if (!ultima) return null;
+    const cita = ultima.citaId ? citasDeSesiones[ultima.citaId] : undefined;
+    if (!cita) return { inicio: redondearMediaHora(ultima.iniciadaAt), duracionMin: 50, modalidad: "presencial" };
+    return {
+      inicio: cita.inicio,
+      duracionMin: Math.round((new Date(cita.fin).getTime() - new Date(cita.inicio).getTime()) / 60_000),
+      modalidad: cita.modalidad ?? "presencial",
+    };
+  }, [sesiones, citasDeSesiones]);
+
   // Abre (o continúa) la sesión; si se indica la cita, la sesión queda ligada a ella
   // y, al guardar la sesión, la cita se marca como atendida (completada).
   const handleIniciarSesion = async (cita: CitaRow | null = citaDeHoy) => {
     if (iniciando) return;
-    setIniciando(true);
     if (sesionEnCurso) {
+      // Una sesión abierta de otra cita (o de otro día) no se mezcla con esta: se pregunta.
+      const deOtraCita = sesionEnCurso.citaId
+        ? sesionEnCurso.citaId !== cita?.id
+        : claveDiaLocal(new Date(sesionEnCurso.iniciadaAt)) !== claveDiaLocal(new Date(cita?.inicio ?? sesionEnCurso.iniciadaAt));
+      if (cita && deOtraCita) {
+        setCitaPorDecidir(cita);
+        return;
+      }
+      setIniciando(true);
       if (cita && !sesionEnCurso.citaId) {
         await vincularCitaASesion(sesionEnCurso.id, cita.id);
         await cargar();
@@ -178,12 +220,20 @@ export function PacienteExpediente({
       setIniciando(false);
       return;
     }
-    const { id, error: startError } = await iniciarSesion(pacienteId, cita?.id ?? null);
+    await comenzarSesion(cita);
+  };
+
+  const comenzarSesion = async (cita: CitaRow | null) => {
+    setIniciando(true);
+    // Si la cita fue otro día, la sesión lleva la fecha de la cita y no la de hoy.
+    const esDeOtroDia = cita && new Date(cita.inicio) < new Date() && claveDiaLocal(new Date(cita.inicio)) !== claveDiaLocal(new Date());
+    const { id, error: startError } = await iniciarSesion(pacienteId, cita?.id ?? null, esDeOtroDia ? cita.inicio : null);
     setIniciando(false);
     if (startError || !id) {
       setError(startError ?? "No se pudo iniciar la sesión.");
       return;
     }
+    sesionPreferida.current = id;
     await cargar();
     setVista("sesion");
   };
@@ -191,12 +241,25 @@ export function PacienteExpediente({
   // Acceso directo «Iniciar sesión» desde la agenda: una sola vez, cuando ya cargó el expediente.
   const autoIniciado = useRef(false);
   useEffect(() => {
-    if (!iniciarCitaId || autoIniciado.current || loading || !paciente) return;
+    if (!(iniciarCitaId || abrirSesionId) || autoIniciado.current || loading || !paciente) return;
     autoIniciado.current = true;
-    const cita = proximaCita?.id === iniciarCitaId ? proximaCita : ({ id: iniciarCitaId } as CitaRow);
-    void handleIniciarSesion(cita);
+    onAccionUsada();
+    if (abrirSesionId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- acceso directo, una sola vez
+      if (sesionEnCurso?.id === abrirSesionId) setVista("sesion");
+      return;
+    }
+    void (async () => {
+      const cita =
+        proximaCita?.id === iniciarCitaId ? proximaCita : (await fetchCitasPorIds([iniciarCitaId as string])).data[0];
+      if (!cita) {
+        setError("No se pudo abrir la cita. Revisa tu conexión e inténtalo de nuevo.");
+        return;
+      }
+      await handleIniciarSesion(cita);
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al terminar la primera carga
-  }, [iniciarCitaId, loading, paciente]);
+  }, [iniciarCitaId, abrirSesionId, loading, paciente]);
 
   const handleCopiarEnlaceDatos = async () => {
     if (!paciente) return;
@@ -290,9 +353,17 @@ export function PacienteExpediente({
           setVista("ficha");
           void cargar();
         }}
+        key={sesionEnCurso.id}
         onFinalizada={() => {
+          setSesionGuardada(true);
+          setRecienAgendada(null);
           setVista("ficha");
+          window.scrollTo({ top: 0 });
           void cargar();
+        }}
+        onVerExpediente={(cambios) => {
+          setSesionEnCurso((actual) => (actual ? { ...actual, ...cambios } : actual));
+          setVista("ficha");
         }}
         paciente={paciente}
         sesion={sesionEnCurso}
@@ -408,8 +479,53 @@ export function PacienteExpediente({
     <div className="grid gap-5">
       <button className={`${BTN_GHOST} w-fit`} onClick={onVolver} type="button">
         <ChevronLeft className="h-4 w-4" />
-        Volver a pacientes
+        {textoVolver}
       </button>
+
+      {citaPorDecidir && sesionEnCurso ? (
+        <ModalPortal>
+          <div
+            className="clinica-scope fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+            onClick={() => setCitaPorDecidir(null)}
+          >
+            <div
+              className="grid w-full max-w-md gap-4 border border-white/10 bg-slate-950 p-5"
+              data-testid="sesion-abierta-otra-cita"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <h3 className="text-lg font-semibold text-white">Hay otra sesión sin finalizar</h3>
+              <p className="text-sm leading-6 text-slate-300">
+                La sesión del {formatoFechaCorta(sesionEnCurso.iniciadaAt)} sigue abierta. Si inicias la de la cita del{" "}
+                {formatoFechaCorta(citaPorDecidir.inicio)}, la anterior conserva sus notas y la encuentras en Inicio para finalizarla.
+              </p>
+              <div className="flex flex-wrap justify-end gap-3">
+                <button
+                  className={BTN_GHOST}
+                  onClick={() => {
+                    setCitaPorDecidir(null);
+                    setVista("sesion");
+                  }}
+                  type="button"
+                >
+                  Continuar la anterior
+                </button>
+                <button
+                  className={BTN_ACCENT}
+                  onClick={() => {
+                    const cita = citaPorDecidir;
+                    setCitaPorDecidir(null);
+                    void comenzarSesion(cita);
+                  }}
+                  type="button"
+                >
+                  <Play className="h-4 w-4" />
+                  Iniciar la de esta cita
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      ) : null}
 
       {error ? <div className="border border-red-400/40 bg-red-400/10 p-3 text-sm text-red-200">{error}</div> : null}
 
@@ -507,6 +623,23 @@ export function PacienteExpediente({
           </button>
         </div>
       </header>
+
+      {recienAgendada ? (
+        <CitaRecienAgendada inicio={recienAgendada} paciente={paciente} />
+      ) : proximaConocida && !proximaCita && !sesionEnCurso && paciente.estado !== "alta" ? (
+        <AgendarProxima
+          base={baseProxima}
+          onAgendada={(inicio) => {
+            setSesionGuardada(false);
+            setRecienAgendada(inicio);
+            void cargar();
+          }}
+          paciente={paciente}
+          sesionGuardada={sesionGuardada}
+        />
+      ) : sesionGuardada ? (
+        <p className="border border-emerald-300/40 bg-emerald-300/10 p-3 text-sm font-semibold text-emerald-100">Sesión guardada.</p>
+      ) : null}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="grid min-w-0 content-start gap-4">
