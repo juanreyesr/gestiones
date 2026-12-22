@@ -33,6 +33,8 @@ export async function GET(request: Request) {
       duracionMin: row.duracion_min,
       zonaHoraria: row.zona_horaria,
       consentimientoTexto: row.consentimiento_texto,
+      // País de la conexión (lo agrega Vercel): decide en qué moneda se muestra el costo.
+      pais: request.headers.get("x-vercel-ip-country"),
     },
     { headers: { "Cache-Control": "no-store" } }
   );

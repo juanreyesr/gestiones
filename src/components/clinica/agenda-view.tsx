@@ -26,6 +26,7 @@ import type { CitaEstado, CitaRow, PacienteRow } from "@/lib/clinica/types";
 import { ConfirmDialog } from "../confirm-dialog";
 import { ModalPortal } from "../modal-portal";
 import { CitaForm } from "./cita-form";
+import { EnlaceAgendar } from "./enlace-agendar";
 import { MontoCita, PagadaCheckbox } from "./pagos";
 import { BotonRepaso, RepasoDeCita } from "./repaso-cita";
 import { BTN_GHOST, BTN_PRIMARY, CITA_BADGES, CitaBadge, EmptyState, Field } from "./ui";
@@ -539,6 +540,8 @@ export function AgendaView({
           </button>
         </div>
       </div>
+
+      <EnlaceAgendar />
 
       {error ? <div className="border border-red-400/40 bg-red-400/10 p-3 text-sm text-red-200">{error}</div> : null}
       {googleConectado ? (

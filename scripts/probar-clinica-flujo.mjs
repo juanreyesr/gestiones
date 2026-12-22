@@ -108,4 +108,14 @@ await caso("la limpieza agrupa por paciente: primero quien más acumula y lo má
   assert.ok(!esPendienteAntiguo({ creadoAt: "2026-12-01T00:00:00Z" }, ahora));
 });
 
+const { estaEnGuatemala } = await import("../src/lib/clinica/costo-consulta.ts");
+await caso("el costo sale en quetzales solo si la persona está en Guatemala", () => {
+  const gt = "America/Guatemala", ny = "America/New_York";
+  assert.ok(estaEnGuatemala({ zona: gt }));
+  assert.ok(estaEnGuatemala({ zona: ny, paisConexion: "GT" }));
+  assert.ok(!estaEnGuatemala({ zona: ny, paisConexion: "US" }));
+  assert.ok(!estaEnGuatemala({ zona: "Asia/Tokyo" }));
+  assert.ok(!estaEnGuatemala({ zona: ny, paisConexion: "GT", eligioZona: true }));
+});
+
 console.log(`\n${ok} pruebas correctas.`);
