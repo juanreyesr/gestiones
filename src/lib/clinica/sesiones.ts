@@ -90,10 +90,28 @@ export async function fetchSesionesDePaciente(pacienteId: string) {
   return { data: ((data ?? []) as unknown as RawSesion[]).map(mapSesion), error: null };
 }
 
+/** Busca una sesión abierta exacta: no sustituye la sesión ni la cita solicitada por otra. */
+export async function fetchSesionAbiertaExacta(pacienteId: string, filtro: { id: string } | { citaId: string }) {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { data: null as SesionRow | null, error: "Faltan las variables de Supabase." };
+
+  const query = supabase.from("gestionesjj_sesiones").select(SESION_COLUMNS)
+    .eq("paciente_id", pacienteId).eq("estado", "en_curso");
+  const { data, error } = await ("id" in filtro ? query.eq("id", filtro.id) : query.eq("cita_id", filtro.citaId))
+    .order("iniciada_at", { ascending: false }).limit(1);
+  if (error || !Array.isArray(data)) return { data: null as SesionRow | null, error: error?.message ?? "No se pudo verificar la sesión." };
+  return { data: data[0] ? mapSesion(data[0] as unknown as RawSesion) : null, error: null };
+}
+
 /** Sesión abierta del paciente: la indicada en `preferidaId` si sigue abierta; si no, la más reciente. */
 export async function fetchSesionEnCurso(pacienteId: string, preferidaId?: string | null) {
   const supabase = getSupabaseClient();
   if (!supabase) return { data: null as SesionRow | null, error: "Faltan las variables de Supabase." };
+
+  if (preferidaId) {
+    const preferida = await fetchSesionAbiertaExacta(pacienteId, { id: preferidaId });
+    if (preferida.error || preferida.data) return preferida;
+  }
 
   const { data, error } = await supabase
     .from("gestionesjj_sesiones")
@@ -101,12 +119,10 @@ export async function fetchSesionEnCurso(pacienteId: string, preferidaId?: strin
     .eq("paciente_id", pacienteId)
     .eq("estado", "en_curso")
     .order("iniciada_at", { ascending: false })
-    .limit(20);
+    .limit(1);
 
-  if (error) return { data: null as SesionRow | null, error: error.message };
-  const abiertas = (data ?? []) as unknown as RawSesion[];
-  const elegida = abiertas.find((sesion) => sesion.id === preferidaId) ?? abiertas[0];
-  return { data: elegida ? mapSesion(elegida) : null, error: null };
+  if (error || !Array.isArray(data)) return { data: null as SesionRow | null, error: error?.message ?? "No se pudo verificar la sesión." };
+  return { data: data[0] ? mapSesion(data[0] as unknown as RawSesion) : null, error: null };
 }
 
 export type SesionAbierta = { id: string; pacienteId: string; pacienteNombre: string; iniciadaAt: string };
@@ -138,6 +154,12 @@ export async function fetchSesionesAbiertas() {
 export async function iniciarSesion(pacienteId: string, citaId?: string | null, fechaIso?: string | null) {
   const supabase = getSupabaseClient();
   if (!supabase) return { id: null as string | null, error: "Faltan las variables de Supabase." };
+
+  if (citaId) {
+    const existente = await fetchSesionAbiertaExacta(pacienteId, { citaId });
+    if (existente.error) return { id: null, error: existente.error };
+    if (existente.data) return { id: existente.data.id, error: null };
+  }
 
   const { data, error } = await supabase
     .from("gestionesjj_sesiones")

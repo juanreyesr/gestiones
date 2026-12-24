@@ -396,6 +396,28 @@ export async function fetchInformesDeRespuestas(respuestaIds: string[]) {
   return Object.fromEntries(((data ?? []) as RawInforme[]).map((r) => [r.respuesta_id, mapInforme(r)]));
 }
 
+/** Lectura verificable para el repaso clínico: un informe ausente solo significa
+ * que no existe si la consulta terminó correctamente y está completa. */
+export async function fetchInformesDeRespuestasConEstado(respuestaIds: string[]): Promise<{
+  data: Record<string, InformeRow>;
+  error: string | null;
+}> {
+  if (!respuestaIds.length) return { data: {}, error: null };
+  const supabase = getSupabaseClient();
+  if (!supabase) return { data: {}, error: SIN_SUPABASE };
+  try {
+    const { data, error, count } = await supabase
+      .from("gestionesjj_evaluacion_informes")
+      .select(INFORME_COLUMNAS, { count: "exact" })
+      .in("respuesta_id", respuestaIds);
+    if (error) return { data: {}, error: error.message || "No se pudieron leer los informes." };
+    if (!Array.isArray(data) || count !== data.length) return { data: {}, error: "Lectura incompleta de informes." };
+    return { data: Object.fromEntries((data as RawInforme[]).map((r) => [r.respuesta_id, mapInforme(r)])), error: null };
+  } catch {
+    return { data: {}, error: "No se pudieron leer los informes." };
+  }
+}
+
 /** Alarma de una respuesta marcada como atendida (se guarda en opciones.alarmaAtendida del informe). */
 export type AtencionAlarma = { at: string; nota: string };
 
