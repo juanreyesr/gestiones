@@ -36,7 +36,7 @@ import { fetchDocumentos } from "@/lib/clinica/documentos";
 import { fetchMetas } from "@/lib/clinica/metas";
 import { exportarExpedientePdf } from "@/lib/clinica/expediente-pdf";
 import { fetchEvaluacionesDePaciente, fetchInformesDeRespuestas } from "@/lib/evaluaciones/evaluaciones";
-import { fetchSesionEnCurso, fetchSesionesDePaciente, iniciarSesion, vincularCitaASesion } from "@/lib/clinica/sesiones";
+import { fetchSesionAbiertaExacta, fetchSesionEnCurso, fetchSesionesDePaciente, iniciarSesion, vincularCitaASesion } from "@/lib/clinica/sesiones";
 import { claveDiaLocal, formatoFechaCorta, formatoFechaHora } from "@/lib/clinica/slots";
 import type { CitaRow, CompromisoRow, PacienteRow, SesionRow } from "@/lib/clinica/types";
 import { CitasSinPagarAviso, MontoCita, PagadaCheckbox, SaldoPaciente, TarifaEditor } from "./pagos";
@@ -109,14 +109,24 @@ export function PacienteExpediente({
   /** Incluye los marcados como «ya no aplica», para poder reactivarlos. */
   const [sinCumplir, setSinCumplir] = useState<CompromisoRow[]>([]);
   const compromisos = useMemo(() => sinCumplir.filter(estaPendiente), [sinCumplir]);
-  const cambiarCompromiso = (id: string, cambio: CambioCompromiso) =>
+  const cambiarCompromiso = (id: string, cambio: CambioCompromiso) => {
     setSinCumplir((actual) => actual.map((c) => (c.id === id ? { ...c, ...cambio } : c)));
+    // La lista y el historial contienen copias distintas del mismo compromiso.
+    setSesiones((actual) =>
+      actual.map((sesion) =>
+        sesion.compromisos.some((c) => c.id === id)
+          ? { ...sesion, compromisos: sesion.compromisos.map((c) => (c.id === id ? { ...c, ...cambio } : c)) }
+          : sesion
+      )
+    );
+  };
   const [proximaCita, setProximaCita] = useState<CitaRow | null>(null);
   const [citasSinPagar, setCitasSinPagar] = useState<CitaRow[]>([]);
   const [vista, setVista] = useState<Vista>("ficha");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [iniciando, setIniciando] = useState(false);
+  const inicioEnCurso = useRef(false);
   const [sesionAbierta, setSesionAbierta] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
   const [pagoCopiado, setPagoCopiado] = useState<string | null>(null);
@@ -136,36 +146,50 @@ export function PacienteExpediente({
   // Sesión abierta con la que se está trabajando (el paciente puede tener otra anterior sin finalizar).
   const sesionPreferida = useRef<string | null>(abrirSesionId ?? null);
 
+  const versionCarga = useRef(0);
   const cargar = useCallback(async () => {
+    const version = ++versionCarga.current;
     setLoading(true);
-    const [pacienteRes, sesionesRes, enCursoRes, compromisosRes, citaRes, sinPagarRes, consentimientosRes] = await Promise.all([
-      fetchPaciente(pacienteId),
-      fetchSesionesDePaciente(pacienteId),
-      fetchSesionEnCurso(pacienteId, sesionPreferida.current),
-      fetchCompromisosSinCumplir(pacienteId),
-      fetchProximaCitaDePaciente(pacienteId),
-      fetchCitasSinPagar(pacienteId),
-      fetchConsentimientos(pacienteId),
-    ]);
-    setLoading(false);
+    try {
+      const [pacienteRes, sesionesRes, enCursoRes, compromisosRes, citaRes, sinPagarRes, consentimientosRes] = await Promise.all([
+        fetchPaciente(pacienteId),
+        fetchSesionesDePaciente(pacienteId),
+        fetchSesionEnCurso(pacienteId, sesionPreferida.current),
+        fetchCompromisosSinCumplir(pacienteId),
+        fetchProximaCitaDePaciente(pacienteId),
+        fetchCitasSinPagar(pacienteId),
+        fetchConsentimientos(pacienteId),
+      ]);
 
-    if (pacienteRes.error || !pacienteRes.data) {
-      setError(pacienteRes.error ?? "No se encontró el paciente.");
-      return;
+      if (version !== versionCarga.current) return;
+      if (pacienteRes.error || !pacienteRes.data) {
+        setError(pacienteRes.error ?? "No se encontró el paciente.");
+        return;
+      }
+      setError("");
+      const finalizadas = sesionesRes.data.filter((sesion) => sesion.estado === "finalizada");
+      const idsCitas = finalizadas.map((s) => s.citaId).filter((id): id is string => Boolean(id));
+      const { data: citasSesiones } = await fetchCitasPorIds(idsCitas);
+      if (version !== versionCarga.current) return;
+      setPaciente(pacienteRes.data);
+      setSesiones(finalizadas);
+      setCitasDeSesiones(Object.fromEntries(citasSesiones.map((c) => [c.id, c])));
+      setSesionEnCurso(enCursoRes.data);
+      // Si desapareció la sesión que se editaba, no abrir otra como sustituta.
+      if (sesionPreferida.current && enCursoRes.data?.id !== sesionPreferida.current) {
+        setVista((actual) => actual === "sesion" ? "ficha" : actual);
+      }
+      setSinCumplir(compromisosRes.data);
+      setProximaCita(citaRes.data);
+      setProximaConocida(!citaRes.error);
+      setCitasSinPagar(sinPagarRes.data);
+      setConsentimientos(consentimientosRes.data);
+      if (enCursoRes.error) setError("No se pudo verificar la sesión en curso. Revisa tu conexión.");
+    } catch {
+      if (version === versionCarga.current) setError("No se pudo cargar el expediente. Revisa tu conexión e inténtalo de nuevo.");
+    } finally {
+      if (version === versionCarga.current) setLoading(false);
     }
-    setError("");
-    setPaciente(pacienteRes.data);
-    const finalizadas = sesionesRes.data.filter((sesion) => sesion.estado === "finalizada");
-    setSesiones(finalizadas);
-    const idsCitas = finalizadas.map((s) => s.citaId).filter((id): id is string => Boolean(id));
-    const { data: citasSesiones } = await fetchCitasPorIds(idsCitas);
-    setCitasDeSesiones(Object.fromEntries(citasSesiones.map((c) => [c.id, c])));
-    setSesionEnCurso(enCursoRes.data);
-    setSinCumplir(compromisosRes.data);
-    setProximaCita(citaRes.data);
-    setProximaConocida(!citaRes.error);
-    setCitasSinPagar(sinPagarRes.data);
-    setConsentimientos(consentimientosRes.data);
   }, [pacienteId]);
 
   useEffect(() => {
@@ -202,66 +226,109 @@ export function PacienteExpediente({
     };
   }, [sesiones, citasDeSesiones]);
 
-  // Abre (o continúa) la sesión; si se indica la cita, la sesión queda ligada a ella
-  // y, al guardar la sesión, la cita se marca como atendida (completada).
-  const handleIniciarSesion = async (cita: CitaRow | null = citaDeHoy) => {
-    if (iniciando) return;
-    if (sesionEnCurso) {
-      // Una sesión abierta de otra cita (o de otro día) no se mezcla con esta: se pregunta.
-      const deOtraCita = sesionEnCurso.citaId
-        ? sesionEnCurso.citaId !== cita?.id
-        : claveDiaLocal(new Date(sesionEnCurso.iniciadaAt)) !== claveDiaLocal(new Date(cita?.inicio ?? sesionEnCurso.iniciadaAt));
-      if (cita && deOtraCita) {
-        setCitaPorDecidir(cita);
-        return;
-      }
-      setIniciando(true);
-      if (cita && !sesionEnCurso.citaId) {
-        await vincularCitaASesion(sesionEnCurso.id, cita.id);
-        await cargar();
-      }
-      setVista("sesion");
+  const abrirSesion = (sesion: SesionRow) => {
+    ++versionCarga.current;
+    setLoading(false);
+    sesionPreferida.current = sesion.id;
+    setSesionEnCurso(sesion);
+    setVista("sesion");
+  };
+
+  // Evita que dos toques en el mismo expediente inicien dos escrituras.
+  const conInicio = async (accion: () => Promise<void>) => {
+    if (inicioEnCurso.current) return;
+    inicioEnCurso.current = true;
+    setIniciando(true);
+    setError("");
+    try {
+      await accion();
+    } catch {
+      setError("No se pudo verificar o abrir la sesión. Revisa tu conexión e inténtalo de nuevo.");
+    } finally {
+      inicioEnCurso.current = false;
       setIniciando(false);
-      return;
     }
-    await comenzarSesion(cita);
   };
 
   const comenzarSesion = async (cita: CitaRow | null) => {
-    setIniciando(true);
-    // Si la cita fue otro día, la sesión lleva la fecha de la cita y no la de hoy.
     const esDeOtroDia = cita && new Date(cita.inicio) < new Date() && claveDiaLocal(new Date(cita.inicio)) !== claveDiaLocal(new Date());
     const { id, error: startError } = await iniciarSesion(pacienteId, cita?.id ?? null, esDeOtroDia ? cita.inicio : null);
-    setIniciando(false);
     if (startError || !id) {
       setError(startError ?? "No se pudo iniciar la sesión.");
       return;
     }
-    sesionPreferida.current = id;
-    await cargar();
-    setVista("sesion");
+    const exacta = await fetchSesionAbiertaExacta(pacienteId, { id });
+    if (exacta.error || !exacta.data) {
+      setError(exacta.error ?? "No se pudo abrir la sesión. Comprueba las sesiones abiertas en Inicio.");
+      return;
+    }
+    abrirSesion(exacta.data);
   };
 
-  // Acceso directo «Iniciar sesión» desde la agenda: una sola vez, cuando ya cargó el expediente.
+  // La cita seleccionada tiene prioridad sobre cualquier otra sesión abierta.
+  const iniciarOContinuar = async (cita: CitaRow | null) => {
+    if (cita) {
+      const misma = await fetchSesionAbiertaExacta(pacienteId, { citaId: cita.id });
+      if (misma.error) { setError(misma.error); return; }
+      if (misma.data) { abrirSesion(misma.data); return; }
+    }
+    const actual = await fetchSesionEnCurso(pacienteId, sesionPreferida.current);
+    if (actual.error) { setError(actual.error); return; }
+    setSesionEnCurso(actual.data);
+    if (!actual.data) {
+      await comenzarSesion(cita);
+      return;
+    }
+    const abierta = actual.data;
+    const deOtraCita = abierta.citaId
+      ? abierta.citaId !== cita?.id
+      : claveDiaLocal(new Date(abierta.iniciadaAt)) !== claveDiaLocal(new Date(cita?.inicio ?? abierta.iniciadaAt));
+    if (cita && deOtraCita) {
+      sesionPreferida.current = abierta.id;
+      setCitaPorDecidir(cita);
+      return;
+    }
+    if (cita && !abierta.citaId) {
+      const vinculada = await vincularCitaASesion(abierta.id, cita.id);
+      if (vinculada.error) { setError(vinculada.error); return; }
+      const exacta = await fetchSesionAbiertaExacta(pacienteId, { id: abierta.id });
+      if (exacta.error || exacta.data?.citaId !== cita.id) {
+        setError(exacta.error ?? "No se pudo confirmar la cita asociada a la sesión.");
+        return;
+      }
+      abrirSesion(exacta.data);
+      return;
+    }
+    abrirSesion(abierta);
+  };
+  const handleIniciarSesion = (cita: CitaRow | null = citaDeHoy) => conInicio(() => iniciarOContinuar(cita));
+
+  // El expediente termina de cargar antes de consumir el acceso directo.
   const autoIniciado = useRef(false);
   useEffect(() => {
     if (!(iniciarCitaId || abrirSesionId) || autoIniciado.current || loading || !paciente) return;
     autoIniciado.current = true;
-    onAccionUsada();
     if (abrirSesionId) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- acceso directo, una sola vez
-      if (sesionEnCurso?.id === abrirSesionId) setVista("sesion");
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- acceso directo explícito desde Inicio, una sola vez
+      void conInicio(async () => {
+        const exacta = await fetchSesionAbiertaExacta(pacienteId, { id: abrirSesionId });
+        if (exacta.error || !exacta.data) {
+          setError(exacta.error ?? "La sesión solicitada ya no está abierta.");
+          return;
+        }
+        abrirSesion(exacta.data);
+      }).finally(onAccionUsada);
       return;
     }
-    void (async () => {
+    void conInicio(async () => {
       const cita =
         proximaCita?.id === iniciarCitaId ? proximaCita : (await fetchCitasPorIds([iniciarCitaId as string])).data[0];
-      if (!cita) {
+      if (!cita || cita.pacienteId !== pacienteId) {
         setError("No se pudo abrir la cita. Revisa tu conexión e inténtalo de nuevo.");
         return;
       }
-      await handleIniciarSesion(cita);
-    })();
+      await iniciarOContinuar(cita);
+    }).finally(onAccionUsada);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al terminar la primera carga
   }, [iniciarCitaId, abrirSesionId, loading, paciente]);
 
@@ -508,7 +575,11 @@ export function PacienteExpediente({
                   className={BTN_GHOST}
                   onClick={() => {
                     setCitaPorDecidir(null);
-                    setVista("sesion");
+                    void conInicio(async () => {
+                      const exacta = await fetchSesionAbiertaExacta(pacienteId, { id: sesionEnCurso.id });
+                      if (exacta.error || !exacta.data) { setError(exacta.error ?? "La sesión anterior ya no está abierta."); return; }
+                      abrirSesion(exacta.data);
+                    });
                   }}
                   type="button"
                 >
@@ -519,7 +590,7 @@ export function PacienteExpediente({
                   onClick={() => {
                     const cita = citaPorDecidir;
                     setCitaPorDecidir(null);
-                    void comenzarSesion(cita);
+                    void conInicio(() => comenzarSesion(cita));
                   }}
                   type="button"
                 >
@@ -591,13 +662,24 @@ export function PacienteExpediente({
             onClick={async () => {
               // Expediente completo: también consentimientos firmados, evaluaciones, evolución y notas privadas.
               setExportando(true);
+              setError("");
               try {
+                // Leer al exportar: otra vista puede haber actualizado compromisos.
+                const sesionesRes = await fetchSesionesDePaciente(paciente.id);
+                if (sesionesRes.error) {
+                  setError("No se pudo leer el historial actualizado. Intenta exportar de nuevo.");
+                  return;
+                }
+                const sesionesActualizadas = sesionesRes.data.filter((s) => s.estado === "finalizada");
+                setSesiones(sesionesActualizadas);
                 const { respuestas } = await fetchEvaluacionesDePaciente(paciente.id);
                 const informes = await fetchInformesDeRespuestas(respuestas.map((r) => r.id));
                 const { data: documentos } = await fetchDocumentos(paciente.id);
                 // Sin la migración 071 la lista llega vacía y el PDF omite la sección.
                 const { data: metas } = await fetchMetas(paciente.id);
-                await exportarExpedientePdf(paciente, sesiones, { consentimientos, respuestas, informes, documentos, metas });
+                await exportarExpedientePdf(paciente, sesionesActualizadas, { consentimientos, respuestas, informes, documentos, metas });
+              } catch {
+                setError("No se pudo generar el PDF. Intenta exportar de nuevo.");
               } finally {
                 setExportando(false);
               }

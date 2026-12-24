@@ -199,7 +199,9 @@ export function ClinicaView() {
             // al cambiar de pestaña y volver se crearía otra sesión vacía de la misma cita.
             onAccionUsada={() =>
               setPacientesScreen((actual) =>
-                actual.view === "expediente" ? { ...actual, iniciarCitaId: undefined, abrirSesionId: undefined } : actual
+                actual.view === "expediente" && actual.apertura === pacientesScreen.apertura
+                  ? { ...actual, iniciarCitaId: undefined, abrirSesionId: undefined }
+                  : actual
               )
             }
             onVolver={() => {

@@ -8,7 +8,7 @@ import { armarRepaso, recortar, type RepasoCita } from "@/lib/clinica/repaso";
 import { fetchSesionesDePaciente } from "@/lib/clinica/sesiones";
 import { claveDiaLocal, formatoFechaCorta } from "@/lib/clinica/slots";
 import type { CompromisoRow } from "@/lib/clinica/types";
-import { fetchEvaluacionesDePaciente, fetchInformesDeRespuestas } from "@/lib/evaluaciones/evaluaciones";
+import { fetchEvaluacionesDePaciente, fetchInformesDeRespuestasConEstado } from "@/lib/evaluaciones/evaluaciones";
 import { diasDesde } from "@/lib/evaluaciones/evolucion-paciente";
 import { CompromisosPendientes, type CambioCompromiso } from "./compromisos-pendientes";
 
@@ -76,11 +76,11 @@ export function RepasoDeCita({ pacienteId }: { pacienteId: string }) {
       fetchCompromisosSinCumplir(pacienteId),
       fetchEvaluacionesDePaciente(pacienteId),
     ]);
-    const informes = await fetchInformesDeRespuestas(evaluaciones.respuestas.map((r) => r.id));
+    const informes = await fetchInformesDeRespuestasConEstado(evaluaciones.respuestas.map((r) => r.id));
     return {
-      repaso: armarRepaso(sesiones.data, evaluaciones.respuestas, informes),
+      repaso: armarRepaso(sesiones.data, evaluaciones.respuestas, informes.data),
       pendientes: compromisos.data,
-      fallos: [sesiones.error && "sesiones", compromisos.error && "compromisos", evaluaciones.error && "evaluaciones"].filter(Boolean) as string[],
+      fallos: [sesiones.error && "sesiones", compromisos.error && "compromisos", evaluaciones.error && "evaluaciones", informes.error && "informes"].filter(Boolean) as string[],
     };
   }, [pacienteId]);
 
@@ -101,6 +101,7 @@ export function RepasoDeCita({ pacienteId }: { pacienteId: string }) {
   const { fallos, pendientes, repaso } = datos;
   const { alarmas, deterioros, evaluacion, sinFinalizar, ultima } = repaso;
   const falloSesiones = fallos.includes("sesiones");
+  const falloInformes = fallos.includes("informes");
 
   return (
     <div className="grid min-w-0 gap-4 border-l-2 border-emerald-300/50 pl-3" data-testid="repaso-cita">
@@ -120,7 +121,7 @@ export function RepasoDeCita({ pacienteId }: { pacienteId: string }) {
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span className="min-w-0 break-words">
                 {a.textos.join(" · ")}
-                <span className="block text-xs opacity-75">{a.instrumento} · {formatoFechaCorta(`${a.fecha}T12:00:00`)} · sin marcar como atendida</span>
+                <span className="block text-xs opacity-75">{a.instrumento} · {formatoFechaCorta(`${a.fecha}T12:00:00`)} · {falloInformes ? "estado de atención desconocido" : "sin marcar como atendida"}</span>
               </span>
             </li>
           ))}
