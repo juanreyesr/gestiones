@@ -10,9 +10,7 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
   computadora y aprobar cada ventana de Supabase.
 
 ## Pendientes
-| Migración | Qué habilita |
-| --- | --- |
-| `084_gestionesjj_terapia_pareja.sql` | Terapia de pareja en `/agendar` (juntos o independiente), aprobación para ambos expedientes, pareja enlazada y copia del resumen y los acuerdos. Mientras no se aplique, la casilla no aparece en la página y todo funciona como antes. |
+Ninguna por ahora.
 
 ## Aplicadas
 | Migración | Fecha | Verificación |
@@ -39,3 +37,4 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
 | `081_compactar_respuestas_pg_net.sql` | 2026-12-08 | Aplicada por Claude con aprobación del propietario. Tarea `gestionesjj_compactar_pg_net` («27 3 * * *», `vacuum full net._http_response`) activa; 24 tareas activas, 0 ejecuciones fallidas; base en 39 MB. |
 | `082_gestionesjj_solicitudes_zona_horaria.sql` | 2026-12-21 | Aplicada por el propietario en el SQL Editor. Verificada por la API pública: la columna `zona_horaria` existe (consultarla como `anon` da «permiso denegado», mientras que una columna inexistente da «does not exist»); la RPC `gestionesjj_public_solicitar_cita` acepta `p_zona_horaria` (sin consentimiento responde «Debe aceptar el consentimiento informado…», no «función no encontrada»), sin crear ninguna solicitud. |
 | `083_gestionesjj_compromisos_no_aplica.sql` | 2026-12-22 | Aplicada por Claude con aprobación del propietario. Columna `no_aplica_at` creada y actualizable por `authenticated`; los 75 compromisos siguen intactos (11 cumplidos, 0 «ya no aplica»); RLS activo y `anon` sin lectura. `gestionesjj_autoinactivar_pacientes` actualizada, ya no ejecutable por `anon`; su tarea diaria sigue activa (usuario `postgres`). |
+| `084_gestionesjj_terapia_pareja.sql` | 2026-12-28 | Aplicada por Claude con aprobación del propietario, después de publicar el código. 11 columnas nuevas; citas y solicitudes siguen con una sola FK a pacientes; `anon` solo ejecuta las dos RPC públicas; disparador activo; ninguna solicitud existente cambió; `/api/booking/info` en producción responde `parejaDisponible: true`. |
