@@ -20,14 +20,17 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgendarProxima, CitaRecienAgendada } from "./agendar-proxima";
+import { ConfirmDialog } from "../confirm-dialog";
 import { ModalPortal } from "../modal-portal";
 import { redondearMediaHora, type BaseProximaCita } from "@/lib/clinica/proxima-cita";
-import { fetchCitasPorIds, fetchCitasSinPagar, fetchProximaCitaDePaciente } from "@/lib/clinica/citas";
+import { fetchCitasPorIds, fetchCitasSinPagar, fetchProximaCitaComoPareja, fetchProximaCitaDePaciente } from "@/lib/clinica/citas";
 import { estaPendiente, fetchCompromisosSinCumplir } from "@/lib/clinica/compromisos";
 import {
+  desvincularPareja,
   ensureDatosToken,
   fetchConsentimientos,
   fetchPaciente,
+  fetchParejaVinculada,
   marcarMenor,
   reactivarDatos,
   type ConsentimientoRow,
@@ -86,6 +89,7 @@ function DatoFicha({ label, value }: { label: string; value: string | null }) {
 export function PacienteExpediente({
   abrirSesionId,
   iniciarCitaId,
+  onAbrirPaciente,
   onAccionUsada,
   onDatosGuardados,
   onVolver,
@@ -98,6 +102,8 @@ export function PacienteExpediente({
   iniciarCitaId?: string;
   /** Avisa que `iniciarCitaId` o `abrirSesionId` ya se atendió, para no repetirlo. */
   onAccionUsada: () => void;
+  /** Abre el expediente de otra persona (la pareja). */
+  onAbrirPaciente: (pacienteId: string) => void;
   onDatosGuardados: () => void;
   onVolver: () => void;
   pacienteId: string;
@@ -140,6 +146,10 @@ export function PacienteExpediente({
   // false si no se pudo leer la próxima cita: no se ofrece agendar sobre un dato desconocido.
   const [proximaConocida, setProximaConocida] = useState(false);
   const [sesionGuardada, setSesionGuardada] = useState(false);
+  const [avisoPareja, setAvisoPareja] = useState<{ ok: boolean; texto: string } | null>(null);
+  const [parejaVinculada, setParejaVinculada] = useState<{ id: string; nombre: string } | null>(null);
+  const [citaComoPareja, setCitaComoPareja] = useState<CitaRow | null>(null);
+  const [confirmarDesvincular, setConfirmarDesvincular] = useState(false);
   const [recienAgendada, setRecienAgendada] = useState<string | null>(null);
   // Cita que se quiere iniciar cuando hay otra sesión sin finalizar: se pregunta cuál.
   const [citaPorDecidir, setCitaPorDecidir] = useState<CitaRow | null>(null);
@@ -151,7 +161,7 @@ export function PacienteExpediente({
     const version = ++versionCarga.current;
     setLoading(true);
     try {
-      const [pacienteRes, sesionesRes, enCursoRes, compromisosRes, citaRes, sinPagarRes, consentimientosRes] = await Promise.all([
+      const [pacienteRes, sesionesRes, enCursoRes, compromisosRes, citaRes, sinPagarRes, consentimientosRes, parejaRes, citaParejaRes] = await Promise.all([
         fetchPaciente(pacienteId),
         fetchSesionesDePaciente(pacienteId),
         fetchSesionEnCurso(pacienteId, sesionPreferida.current),
@@ -159,6 +169,8 @@ export function PacienteExpediente({
         fetchProximaCitaDePaciente(pacienteId),
         fetchCitasSinPagar(pacienteId),
         fetchConsentimientos(pacienteId),
+        fetchParejaVinculada(pacienteId),
+        fetchProximaCitaComoPareja(pacienteId),
       ]);
 
       if (version !== versionCarga.current) return;
@@ -184,6 +196,8 @@ export function PacienteExpediente({
       setProximaConocida(!citaRes.error);
       setCitasSinPagar(sinPagarRes.data);
       setConsentimientos(consentimientosRes.data);
+      setParejaVinculada(parejaRes);
+      setCitaComoPareja(citaParejaRes);
       if (enCursoRes.error) setError("No se pudo verificar la sesión en curso. Revisa tu conexión.");
     } catch {
       if (version === versionCarga.current) setError("No se pudo cargar el expediente. Revisa tu conexión e inténtalo de nuevo.");
@@ -426,7 +440,8 @@ export function PacienteExpediente({
           void cargar();
         }}
         key={sesionEnCurso.id}
-        onFinalizada={() => {
+        onFinalizada={(aviso) => {
+          setAvisoPareja(aviso);
           setSesionGuardada(true);
           setRecienAgendada(null);
           setVista("ficha");
@@ -649,6 +664,36 @@ export function PacienteExpediente({
               />
             </div>
           ) : null}
+          {citaComoPareja ? (
+            <p className="mt-3 text-sm text-violet-200" data-testid="cita-como-pareja">
+              👥 Asiste como pareja a la cita de{" "}
+              <button
+                className="font-semibold underline underline-offset-2 hover:text-white"
+                onClick={() => citaComoPareja.pacienteId && onAbrirPaciente(citaComoPareja.pacienteId)}
+                type="button"
+              >
+                {citaComoPareja.pacienteNombre ?? "su pareja"}
+              </button>
+              : {formatoFechaHora(citaComoPareja.inicio)}
+            </p>
+          ) : null}
+          {parejaVinculada ? (
+            <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-300" data-testid="pareja-vinculada">
+              <span>
+                👥 Pareja:{" "}
+                <button
+                  className="font-semibold text-white underline underline-offset-2 hover:text-emerald-200"
+                  onClick={() => onAbrirPaciente(parejaVinculada.id)}
+                  type="button"
+                >
+                  {parejaVinculada.nombre}
+                </button>
+              </span>
+              <button className="text-xs text-slate-500 hover:text-red-300" onClick={() => setConfirmarDesvincular(true)} type="button">
+                Quitar vínculo
+              </button>
+            </p>
+          ) : null}
           {citasSinPagar.length > 0 ? (
             <div className="mt-3">
               <CitasSinPagarAviso citas={citasSinPagar} onChanged={() => void cargar()} />
@@ -711,9 +756,28 @@ export function PacienteExpediente({
         </div>
       </header>
 
+      {avisoPareja ? (
+        <p
+          className={`border p-3 text-sm font-semibold ${avisoPareja.ok ? "border-violet-300/40 bg-violet-300/10 text-violet-100" : "border-amber-300/50 bg-amber-300/10 text-amber-100"}`}
+          role="status"
+        >
+          👥 {avisoPareja.texto}
+        </p>
+      ) : null}
+      <ConfirmDialog
+        message="Los dos expedientes dejan de estar enlazados. Las citas y sesiones no cambian."
+        onCancel={() => setConfirmarDesvincular(false)}
+        onConfirm={() => {
+          setConfirmarDesvincular(false);
+          void desvincularPareja(pacienteId).then((err) => (err ? setError(err) : void cargar()));
+        }}
+        open={confirmarDesvincular}
+        title="Quitar vínculo de pareja"
+      />
+
       {recienAgendada ? (
         <CitaRecienAgendada inicio={recienAgendada} paciente={paciente} />
-      ) : proximaConocida && !proximaCita && !sesionEnCurso && paciente.estado !== "alta" ? (
+      ) : proximaConocida && !proximaCita && !citaComoPareja && !sesionEnCurso && paciente.estado !== "alta" ? (
         <AgendarProxima
           base={baseProxima}
           onAgendada={(inicio) => {
@@ -722,6 +786,7 @@ export function PacienteExpediente({
             void cargar();
           }}
           paciente={paciente}
+          pareja={(sesiones[0]?.citaId && citasDeSesiones[sesiones[0].citaId]?.pareja) || null}
           sesionGuardada={sesionGuardada}
         />
       ) : sesionGuardada ? (

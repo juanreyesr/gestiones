@@ -22,7 +22,7 @@ export type PacienteComparable = {
 
 export type Coincidencia<P extends PacienteComparable = PacienteComparable> = {
   paciente: P;
-  por: "teléfono" | "correo" | "nombre";
+  por: "teléfono" | "correo" | "nombre" | "vínculo";
 };
 
 export function ultimos8(telefono: string | null | undefined) {

@@ -24,19 +24,21 @@ function llave() {
 const firma = (texto: string, clave: Buffer) => crypto.createHmac("sha256", clave).update(texto).digest("base64url").slice(0, 24);
 
 /** URL firmada del botón «Enviar recordatorio por WhatsApp»; null si falta configuración. */
-export function urlRecordatorioDatos(citaId: string) {
+export function urlRecordatorioDatos(citaId: string, esPareja = false) {
   const clave = llave();
   const base = appUrl("/api/wa/datos");
   if (!clave || !base) return null;
-  return `${base}?t=${encodeURIComponent(`${citaId}.${firma(citaId, clave)}`)}`;
+  // «~p»: el recordatorio es para la pareja de una cita juntos.
+  const id = esPareja ? `${citaId}~p` : citaId;
+  return `${base}?t=${encodeURIComponent(`${id}.${firma(id, clave)}`)}`;
 }
 
-/** Id de la cita si el token es válido; null si no. */
+/** Id de la cita (con «~p» si es para la pareja) si el token es válido; null si no. */
 export function citaDeTokenDatos(token: string | null) {
   const clave = llave();
   if (!clave || !token) return null;
   const [id, s] = token.split(".");
-  if (!id || !s || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  if (!id || !s || !/^[0-9a-f-]{36}(~p)?$/i.test(id)) return null;
   const esperada = Buffer.from(firma(id, clave));
   const recibida = Buffer.from(s);
   return esperada.length === recibida.length && crypto.timingSafeEqual(esperada, recibida) ? id : null;
@@ -76,8 +78,33 @@ async function urlHojaDatos(admin: SupabaseClient, p: PacienteDatos, reabrir: bo
   return appUrl(`/datos/${token}`);
 }
 
+/** Las parejas con expediente de esas citas, como si la cita fuera suya (vacío sin la migración 084). */
+async function parejasDeCitas(admin: SupabaseClient, citaIds: string[]): Promise<CitaConPaciente[]> {
+  if (!citaIds.length) return [];
+  const { data, error } = await admin
+    .from("gestionesjj_citas")
+    .select("id,inicio,pareja_paciente_id")
+    .in("id", citaIds)
+    .not("pareja_paciente_id", "is", null);
+  if (error || !Array.isArray(data) || !data.length) return [];
+  const citas = data as { id: string; inicio: string; pareja_paciente_id: string }[];
+  const { data: pacientes } = await admin
+    .from("gestionesjj_pacientes")
+    .select("id,nombre,telefono,pais,datos_token,datos_completados_at")
+    .in("id", citas.map((c) => c.pareja_paciente_id));
+  const porId = new Map(((pacientes ?? []) as PacienteDatos[]).map((p) => [p.id, p]));
+  return citas.map((c) => ({ id: c.id, inicio: c.inicio, gestionesjj_pacientes: porId.get(c.pareja_paciente_id) ?? null, esPareja: true }));
+}
+
 /** Mensaje de WhatsApp listo para la cita (lo usa el botón al tocarlo). */
-export async function mensajeRecordatorioDatos(admin: SupabaseClient, citaId: string) {
+export async function mensajeRecordatorioDatos(admin: SupabaseClient, idConDestino: string) {
+  const [citaId, esPareja] = idConDestino.split("~");
+  if (esPareja) {
+    const [c] = await parejasDeCitas(admin, [citaId]);
+    const pareja = c?.gestionesjj_pacientes;
+    const enlace = pareja ? await urlHojaDatos(admin, pareja, false) : null;
+    return pareja && enlace ? { paciente: pareja, texto: mensajeDatosAntesDeCita(pareja.nombre, enlace, cuandoEsLaCita(c.inicio)) } : null;
+  }
   const { data } = await admin
     .from("gestionesjj_citas")
     .select("id,inicio,estado,gestionesjj_pacientes(id,nombre,telefono,pais,datos_token,datos_completados_at)")
@@ -115,7 +142,7 @@ export async function avisarDatosCompletados(token: string) {
   await notificar("datos_completados", lineas.join("\n"), panel ? { botones: [[{ text: "Abrir expediente", url: panel }]] } : undefined);
 }
 
-type CitaConPaciente = { id: string; inicio: string; gestionesjj_pacientes: PacienteDatos | null };
+type CitaConPaciente = { id: string; inicio: string; gestionesjj_pacientes: PacienteDatos | null; esPareja?: boolean };
 type Aviso = { texto: string; botones: BotonInline[][] };
 
 /**
@@ -131,13 +158,13 @@ async function avisoDeCita(admin: SupabaseClient, c: CitaConPaciente, conConsent
   if (!faltanDatos && !faltaConsentimiento) return null;
   const url = await urlHojaDatos(admin, p, !faltanDatos && faltaConsentimiento);
   if (!url) return null;
-  const boton = urlRecordatorioDatos(c.id);
+  const boton = urlRecordatorioDatos(c.id, c.esPareja);
   const falta = faltanDatos
     ? "aún no ha llenado su hoja de datos generales ni firmado el consentimiento"
     : "llenó sus datos, pero no tiene consentimiento firmado (se reabrió su hoja para firmarlo)";
   return {
     texto: [
-      `📋⏰ <b>${esc(p.nombre)}</b> tiene cita ${cuando} a las ${esc(hora(c.inicio))} y ${falta}.`,
+      `📋⏰ <b>${esc(p.nombre)}</b> tiene cita${c.esPareja ? " de pareja" : ""} ${cuando} a las ${esc(hora(c.inicio))} y ${falta}.`,
       "",
       "<i>Mensaje listo (el saludo se ajusta a la hora en que lo envíes):</i>",
       esc(mensajeDatosAntesDeCita(p.nombre, url, cuando)),
@@ -170,8 +197,10 @@ export async function avisarDatosPendientesDeCitaNueva(citaId: string, ahora = n
     .maybeSingle();
   const cita = data as (CitaConPaciente & { estado: string }) | null;
   if (!cita?.gestionesjj_pacientes || !["pendiente", "confirmada"].includes(cita.estado)) return;
-  const aviso = await avisoInmediato(admin, cita, ahora);
-  if (aviso) await notificar("datos_pendientes", aviso.texto, { botones: aviso.botones });
+  for (const c of [cita, ...(await parejasDeCitas(admin, [cita.id]))]) {
+    const aviso = c.gestionesjj_pacientes ? await avisoInmediato(admin, c, ahora) : null;
+    if (aviso) await notificar("datos_pendientes", aviso.texto, { botones: aviso.botones });
+  }
 }
 
 /** Decide si toca el aviso inmediato y lo arma (exportado para pruebas). */
@@ -199,8 +228,9 @@ export async function avisosDatosPendientesManana(admin: SupabaseClient): Promis
     .gte("inicio", inicioDiaIso(manana))
     .lt("inicio", inicioDiaIso(pasado))
     .order("inicio");
-  const citas = (data ?? []) as unknown as CitaConPaciente[];
-  if (!citas.length) return [];
+  const propias = (data ?? []) as unknown as CitaConPaciente[];
+  if (!propias.length) return [];
+  const citas = [...propias, ...(await parejasDeCitas(admin, propias.map((c) => c.id)))];
   const conConsentimiento = await pacientesConConsentimiento(
     admin,
     [...new Set(citas.map((c) => c.gestionesjj_pacientes?.id).filter((x): x is string => Boolean(x)))]

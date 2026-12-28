@@ -1,6 +1,6 @@
 import { getSupabaseClient } from "@/lib/supabase";
 import { avisarCitaCancelada, avisarCitaNueva } from "./aviso-cita-nueva";
-import type { CitaEstado, CitaModalidad, CitaRow, GcalSyncStatus, Moneda } from "./types";
+import type { CitaEstado, CitaModalidad, CitaRow, GcalSyncStatus, Moneda, ParejaCita } from "./types";
 
 type RawCita = {
   id: string;
@@ -55,6 +55,49 @@ function mapCita(row: RawCita): CitaRow {
   };
 }
 
+type Cliente = NonNullable<ReturnType<typeof getSupabaseClient>>;
+
+// Sin la migración 084 no se repite la consulta en cada carga.
+let sinColumnasPareja = false;
+const faltaColumna = (error: { code?: string }) => error.code === "42703" || error.code === "PGRST204";
+
+/** Agrega la pareja a las citas que son de pareja (consulta aparte, ver pareja.ts). */
+async function conPareja(supabase: Cliente, citas: CitaRow[]): Promise<CitaRow[]> {
+  if (!citas.length || sinColumnasPareja) return citas;
+  const inicios = citas.map((c) => c.inicio).sort((a, b) => Date.parse(a) - Date.parse(b));
+  const { data, error } = await supabase
+    .from("gestionesjj_citas")
+    .select("id,pareja_nombre,pareja_paciente_id")
+    .not("pareja_nombre", "is", null)
+    .gte("inicio", inicios[0])
+    .lte("inicio", inicios[inicios.length - 1]);
+  if (error) {
+    sinColumnasPareja = faltaColumna(error);
+    return citas;
+  }
+  const filas = (Array.isArray(data) ? data : []) as { id: string; pareja_nombre: string; pareja_paciente_id: string | null }[];
+  const parejas = new Map(filas.map((f) => [f.id, { nombre: f.pareja_nombre, pacienteId: f.pareja_paciente_id }]));
+  return parejas.size ? citas.map((c) => (parejas.has(c.id) ? { ...c, pareja: parejas.get(c.id) } : c)) : citas;
+}
+
+/** Próxima cita (activa, desde hoy) a la que el paciente asiste como pareja de otro. */
+export async function fetchProximaCitaComoPareja(pacienteId: string) {
+  const supabase = getSupabaseClient();
+  if (!supabase || sinColumnasPareja) return null;
+  const inicioDia = new Date();
+  inicioDia.setHours(0, 0, 0, 0);
+  const { data, error } = await supabase
+    .from("gestionesjj_citas")
+    .select(CITA_COLUMNS)
+    .eq("pareja_paciente_id", pacienteId)
+    .in("estado", ["pendiente", "confirmada"])
+    .gte("inicio", inicioDia.toISOString())
+    .order("inicio")
+    .limit(1);
+  if (error || !Array.isArray(data) || !data[0]) return null;
+  return mapCita(data[0] as unknown as RawCita);
+}
+
 function formatCitaError(error: { code?: string; message: string }) {
   if (error.code === "23P01") {
     return "Ese horario se traslapa con otra cita activa. Elige otro horario.";
@@ -74,7 +117,7 @@ export async function fetchCitas(desdeIso: string, hastaIso: string) {
     .order("inicio");
 
   if (error) return { data: [] as CitaRow[], error: error.message };
-  return { data: ((data ?? []) as unknown as RawCita[]).map(mapCita), error: null };
+  return { data: await conPareja(supabase, ((data ?? []) as unknown as RawCita[]).map(mapCita)), error: null };
 }
 
 /**
@@ -99,7 +142,7 @@ export async function fetchProximaCitaDePaciente(pacienteId: string) {
     .maybeSingle();
 
   if (error) return { data: null as CitaRow | null, error: error.message };
-  return { data: data ? mapCita(data as unknown as RawCita) : null, error: null };
+  return { data: data ? (await conPareja(supabase, [mapCita(data as unknown as RawCita)]))[0] : null, error: null };
 }
 
 export type CitaPayload = {
@@ -115,11 +158,18 @@ export type CitaPayload = {
   notas: string | null;
 };
 
-export async function crearCita(payload: CitaPayload) {
+/** `pareja`: cita de pareja (juntos); se cobra solo a `payload.paciente_id`. */
+export async function crearCita(payload: CitaPayload, pareja?: ParejaCita | null) {
+  const fila: CitaPayload & { pareja_nombre?: string; pareja_paciente_id?: string | null } = pareja
+    ? { ...payload, pareja_nombre: pareja.nombre, pareja_paciente_id: pareja.pacienteId }
+    : payload;
   const supabase = getSupabaseClient();
   if (!supabase) return { id: null as string | null, error: "Faltan las variables de Supabase." };
 
-  const { data, error } = await supabase.from("gestionesjj_citas").insert(payload).select("id").single();
+  const { data, error } = await supabase.from("gestionesjj_citas")
+    .insert(fila)
+    .select("id")
+    .single();
   if (!error) void avisarCitaNueva(data?.id as string | undefined);
   return { id: (data?.id as string | undefined) ?? null, error: error ? formatCitaError(error) : null };
 }
@@ -159,7 +209,7 @@ export async function fetchCitasPorIds(ids: string[]) {
   if (!supabase || ids.length === 0) return { data: [] as CitaRow[], error: null as string | null };
   const { data, error } = await supabase.from("gestionesjj_citas").select(CITA_COLUMNS).in("id", ids);
   if (error) return { data: [] as CitaRow[], error: error.message };
-  return { data: ((data ?? []) as unknown as RawCita[]).map(mapCita), error: null };
+  return { data: await conPareja(supabase, ((data ?? []) as unknown as RawCita[]).map(mapCita)), error: null };
 }
 
 /** Citas atendidas (completadas) que aun no se marcan como pagadas; de un paciente o de todos. */
@@ -242,7 +292,7 @@ export async function fetchCitasSinCerrar() {
     .order("inicio");
 
   if (error) return { data: [] as CitaRow[], error: error.message };
-  return { data: ((data ?? []) as unknown as RawCita[]).map(mapCita), error: null };
+  return { data: await conPareja(supabase, ((data ?? []) as unknown as RawCita[]).map(mapCita)), error: null };
 }
 
 /** Cambia el monto de una cita puntual (descuento, sesion mas larga, etc.). */
@@ -302,7 +352,7 @@ export async function fetchProximasCitas(desdeIso: string, limite = 5) {
     .order("inicio")
     .limit(limite);
   if (error) return { data: [] as CitaRow[], error: error.message };
-  return { data: ((data ?? []) as unknown as RawCita[]).map(mapCita), error: null };
+  return { data: await conPareja(supabase, ((data ?? []) as unknown as RawCita[]).map(mapCita)), error: null };
 }
 
 /**
@@ -326,6 +376,22 @@ export async function fetchProximaCitaPorPaciente() {
   const proximas: Record<string, string> = {};
   for (const fila of (data ?? []) as { paciente_id: string; inicio: string }[]) {
     proximas[fila.paciente_id] ??= fila.inicio;
+  }
+  // También cuenta la cita a la que asiste como pareja.
+  if (!sinColumnasPareja) {
+    const comoPareja = await supabase
+      .from("gestionesjj_citas")
+      .select("pareja_paciente_id,inicio")
+      .in("estado", ["pendiente", "confirmada"])
+      .not("pareja_paciente_id", "is", null)
+      .gte("inicio", inicioDia.toISOString())
+      .order("inicio")
+      .limit(1000);
+    if (comoPareja.error) sinColumnasPareja = faltaColumna(comoPareja.error);
+    for (const fila of (Array.isArray(comoPareja.data) ? comoPareja.data : []) as { pareja_paciente_id: string; inicio: string }[]) {
+      const actual = proximas[fila.pareja_paciente_id];
+      if (!actual || Date.parse(fila.inicio) < Date.parse(actual)) proximas[fila.pareja_paciente_id] = fila.inicio;
+    }
   }
   return { data: proximas as Record<string, string> | null, error: null as string | null };
 }

@@ -83,7 +83,10 @@ export function CierreForm({
   saving,
   sesionId,
   tema,
+  pareja,
 }: {
+  /** Sesión de pareja con expediente: ofrece copiar el resumen y los acuerdos. */
+  pareja: { nombre: string; copiar: boolean; onCopiar: (copiar: boolean) => void } | null;
   modalidad: SesionModalidad | null;
   notas: string;
   pacienteId: string;
@@ -430,6 +433,27 @@ export function CierreForm({
           <p className={`text-xs ${envioMsg.ok ? "text-emerald-300" : "text-red-300"}`}>{envioMsg.texto}</p>
         ) : null}
       </div>
+
+      {pareja ? (
+        <label
+          className="flex cursor-pointer items-start gap-2.5 border border-violet-300/40 bg-violet-300/10 p-4"
+          data-testid="copiar-a-pareja"
+        >
+          <input
+            checked={pareja.copiar}
+            className="mt-1 h-4 w-4 accent-violet-300"
+            onChange={(event) => pareja.onCopiar(event.target.checked)}
+            type="checkbox"
+          />
+          <span>
+            <span className="block text-sm font-semibold text-white">👥 Guardar también en el expediente de {pareja.nombre}</span>
+            <span className="mt-0.5 block text-xs leading-5 text-violet-100/80">
+              Se copian el resumen y los compromisos y tareas nuevos. Tus notas, el seguimiento y los pendientes anteriores no se
+              copian. Revisa que el resumen no incluya algo que te hayan dicho en privado.
+            </span>
+          </span>
+        </label>
+      ) : null}
 
       {error ? <div className="border border-red-400/40 bg-red-400/10 p-3 text-sm text-red-200">{error}</div> : null}
 

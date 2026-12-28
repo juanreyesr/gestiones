@@ -179,6 +179,7 @@ export function ClinicaDashboard({
         <button className="group min-w-0 text-left" data-testid="fila-cita" onClick={() => setDetalle(cita)} title="Ver la cita" type="button">
           <span className="flex items-center gap-1 text-sm font-semibold text-white group-hover:text-emerald-200">
             {conFecha ? formatoFechaHora(cita.inicio) : formatoHora(cita.inicio)} · {nombre}
+            {cita.pareja ? <span className="text-violet-200">👥 {cita.pareja.nombre}</span> : null}
             <ChevronRight className="h-4 w-4 text-emerald-300" />
           </span>
           {cita.motivo ? <span className="mt-0.5 block truncate text-xs text-slate-400">{cita.motivo}</span> : null}
@@ -387,6 +388,7 @@ export function ClinicaDashboard({
                   <span>
                     <span className="font-semibold text-white group-hover:text-emerald-200">
                       {cita.pacienteNombre ?? cita.contactoNombre ?? "Sin nombre"}
+                      {cita.pareja ? ` 👥 ${cita.pareja.nombre}` : ""}
                     </span>{" "}
                     · {formatoFechaHora(cita.inicio)}
                   </span>

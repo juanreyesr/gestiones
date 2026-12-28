@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { actualizarCita, crearCita, fetchCitas, type CitaPayload } from "@/lib/clinica/citas";
 import { syncCitaConGoogle } from "@/lib/clinica/google-client";
 import { claveDiaLocal, formatoHora, seTraslapan } from "@/lib/clinica/slots";
-import type { CitaModalidad, CitaRow, PacienteRow } from "@/lib/clinica/types";
+import type { CitaModalidad, CitaRow, PacienteRow, ParejaCita } from "@/lib/clinica/types";
 import { ModalPortal } from "../modal-portal";
 import { SelectorPaciente } from "./selector-paciente";
 import { BTN_GHOST, BTN_PRIMARY, Field } from "./ui";
@@ -25,6 +25,7 @@ export function CitaForm({
   onClose,
   onSaved,
   pacienteInicialId = "",
+  pareja = null,
   pacientes,
 }: {
   cita: CitaRow | null;
@@ -36,6 +37,8 @@ export function CitaForm({
   /** Recibe el inicio (ISO) de la cita guardada. */
   onSaved: (inicio: string) => void;
   pacienteInicialId?: string;
+  /** La cita nueva es de pareja (juntos) con esta persona. */
+  pareja?: ParejaCita | null;
   pacientes: PacienteRow[];
 }) {
   const inicioInicial = cita
@@ -128,7 +131,7 @@ export function CitaForm({
       return;
     }
 
-    const { id, error: createError } = await crearCita(payload);
+    const { id, error: createError } = await crearCita(payload, payload.paciente_id === pacienteInicialId ? pareja : null);
     setSaving(false);
     if (createError || !id) {
       setError(createError ?? "No se pudo crear la cita.");

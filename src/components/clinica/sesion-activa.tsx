@@ -2,7 +2,8 @@
 
 import { ArrowRight, FolderOpen, History, MessageCircleQuestion, NotebookPen, Sparkles, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CitaRow, CompromisoRow, PacienteRow, SesionModalidad, SesionRow } from "@/lib/clinica/types";
+import { fetchCitasPorIds } from "@/lib/clinica/citas";
+import type { CitaRow, CompromisoRow, PacienteRow, ParejaCita, SesionModalidad, SesionRow } from "@/lib/clinica/types";
 import {
   descartarSesion,
   finalizarSesion,
@@ -37,7 +38,8 @@ export function SesionActiva({
   citasSinPagar: CitaRow[];
   compromisosPendientes: CompromisoRow[];
   onCompromisoCambiado: (id: string, cambio: CambioCompromiso) => void;
-  onFinalizada: () => void;
+  /** `avisoPareja`: qué pasó con la copia en el expediente de la pareja (null si no era de pareja). */
+  onFinalizada: (avisoPareja: { ok: boolean; texto: string } | null) => void;
   onDescartada: () => void;
   onPagoCambiado: () => void;
   /** Vuelve al expediente sin cerrar la sesión; recibe lo último escrito para poder continuarla. */
@@ -59,6 +61,20 @@ export function SesionActiva({
   const [error, setError] = useState("");
   const [confirmDescartar, setConfirmDescartar] = useState(false);
   const [descartando, setDescartando] = useState(false);
+
+  // Pareja de la cita, si es una sesión conjunta.
+  const [pareja, setPareja] = useState<ParejaCita | null>(null);
+  const [copiarAPareja, setCopiarAPareja] = useState(() => leerBorrador(sesion.id).copiarAPareja ?? true);
+  useEffect(() => {
+    if (!sesion.citaId) return;
+    let vigente = true;
+    void fetchCitasPorIds([sesion.citaId]).then(({ data }) => {
+      if (vigente) setPareja(data[0]?.pareja ?? null);
+    });
+    return () => {
+      vigente = false;
+    };
+  }, [sesion.citaId]);
 
   const notasRef = useRef(notas);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -166,7 +182,7 @@ export function SesionActiva({
       clearTimeout(debounceRef.current);
       debounceRef.current = null;
     }
-    const { error: finError } = await finalizarSesion({
+    const { error: finError, parejaCopiada } = await finalizarSesion({
       sesionId: sesion.id,
       pacienteId: paciente.id,
       citaId: sesion.citaId,
@@ -180,6 +196,7 @@ export function SesionActiva({
       seguimientoIds: values.seguimientoIds,
       noAplicaIds: values.noAplicaIds,
       propuestasIa: values.propuestasIa,
+      copiarAPareja: Boolean(pareja?.pacienteId) && copiarAPareja,
     });
     setSaving(false);
     if (finError) {
@@ -187,7 +204,16 @@ export function SesionActiva({
       return;
     }
     borrarBorrador(sesion.id);
-    onFinalizada();
+    onFinalizada(
+      parejaCopiada === null || !pareja
+        ? null
+        : parejaCopiada
+          ? { ok: true, texto: `También quedó en el expediente de ${pareja.nombre}.` }
+          : {
+              ok: false,
+              texto: `La sesión se guardó, pero no se pudo copiar al expediente de ${pareja.nombre}. Agrégala allí con «Agregar sesión anterior».`,
+            }
+    );
   };
 
   const handleDescartar = async () => {
@@ -328,6 +354,18 @@ export function SesionActiva({
           onGuardar={handleGuardarCierre}
           pacienteId={paciente.id}
           onVolver={() => setEnCierre(false)}
+          pareja={
+            pareja?.pacienteId
+              ? {
+                  nombre: pareja.nombre,
+                  copiar: copiarAPareja,
+                  onCopiar: (copiar) => {
+                    setCopiarAPareja(copiar);
+                    guardarBorrador(sesion.id, { copiarAPareja: copiar });
+                  },
+                }
+              : null
+          }
           pendientes={sinCumplir}
           resumenAnterior={sesionAnterior?.resumen ?? null}
           saving={saving}
@@ -350,6 +388,7 @@ export function SesionActiva({
           <p className="mt-1 text-sm text-slate-300">
             {modalidad === "seguimiento" ? "Seguimiento de la sesión anterior" : `Tema de hoy: ${tema}`}
           </p>
+          {pareja ? <p className="mt-1 text-sm font-semibold text-violet-200">👥 Sesión de pareja con {pareja.nombre}</p> : null}
         </div>
         <div className="flex flex-wrap gap-2">
           {botonExpediente}

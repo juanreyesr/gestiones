@@ -71,11 +71,10 @@ const fallo = { data: null, count: null, error: { message: "fallo ficticio" } };
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 function cliente(informes, respuestas = [respuesta]) {
-  return {
+  const yo = {
     informes,
     lecturas: [],
     from(tabla) {
-      const yo = this;
       let opciones;
       const q = {
         select(_columnas, opts) { opciones = opts; return q; },
@@ -101,6 +100,7 @@ function cliente(informes, respuestas = [respuesta]) {
       return q;
     },
   };
+  return yo;
 }
 function textos(nodo) {
   if (Array.isArray(nodo)) return nodo.map(textos).join("");

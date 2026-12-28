@@ -54,6 +54,72 @@ type RawSolicitud = {
   cita_id: string | null;
 };
 
+type ParejaAprobada = {
+  pareja_nombre: string | null;
+  pareja_telefono: string | null;
+  pareja_paciente_id: string | null;
+  pareja_vinculada: boolean;
+  /** Atención independiente: la solicitud de la otra persona. */
+  otra: { id: string; paciente_id: string | null; pareja_vinculada: boolean } | null;
+};
+
+/** Datos de pareja de la solicitud (null si no es de pareja o falta la migración 084). */
+async function leerParejaAprobada(admin: SupabaseClient, solicitudId: string): Promise<ParejaAprobada | null> {
+  const { data, error } = await admin
+    .from("gestionesjj_solicitudes_cita")
+    .select("pareja_modo,pareja_nombre,pareja_telefono,pareja_paciente_id,pareja_vinculada,pareja_solicitud_id")
+    .eq("id", solicitudId)
+    .maybeSingle();
+  const fila = data as (Omit<ParejaAprobada, "otra"> & { pareja_modo: string | null; pareja_solicitud_id: string | null }) | null;
+  if (error || !fila?.pareja_modo) return null;
+  const { data: otra } = fila.pareja_solicitud_id
+    ? await admin
+        .from("gestionesjj_solicitudes_cita")
+        .select("id,paciente_id,pareja_vinculada")
+        .eq("id", fila.pareja_solicitud_id)
+        .maybeSingle()
+    : { data: null };
+  return { ...fila, otra: otra as ParejaAprobada["otra"] };
+}
+
+/** Quita el vínculo que hizo esta aprobación y el expediente de la pareja, si se creó con ella y sigue vacío. */
+async function quitarPareja(admin: SupabaseClient, sol: RawSolicitud, pareja: ParejaAprobada) {
+  const parejaId = pareja.pareja_paciente_id ?? pareja.otra?.paciente_id ?? null;
+  if (sol.paciente_id && parejaId && (pareja.pareja_vinculada || pareja.otra?.pareja_vinculada)) {
+    const ambos = [sol.paciente_id, parejaId];
+    await admin.from("gestionesjj_pacientes").update({ pareja_id: null }).in("id", ambos).in("pareja_id", ambos);
+  }
+  if (pareja.pareja_paciente_id) {
+    const { data } = await admin
+      .from("gestionesjj_pacientes")
+      .select("nombre,telefono,created_at,datos_completados_at")
+      .eq("id", pareja.pareja_paciente_id)
+      .maybeSingle();
+    const creada =
+      data &&
+      data.created_at >= sol.created_at &&
+      data.nombre === pareja.pareja_nombre &&
+      data.telefono === (pareja.pareja_telefono ?? "") &&
+      !data.datos_completados_at;
+    if (creada) {
+      const contar = (tabla: string, columna: string) =>
+        admin.from(tabla).select("id", { count: "exact", head: true }).eq(columna, pareja.pareja_paciente_id);
+      const usos = await Promise.all([
+        contar("gestionesjj_citas", "paciente_id"),
+        contar("gestionesjj_citas", "pareja_paciente_id"),
+        contar("gestionesjj_sesiones", "paciente_id"),
+      ]);
+      // Ante un error de lectura no se borra nada.
+      if (usos.every((u) => !u.error && u.count === 0)) {
+        await admin.from("gestionesjj_pacientes").delete().eq("id", pareja.pareja_paciente_id);
+      }
+    }
+  }
+  const ids = [sol.id, pareja.otra?.id].filter((id): id is string => Boolean(id));
+  await admin.from("gestionesjj_solicitudes_cita").update({ pareja_vinculada: false }).in("id", ids);
+  await admin.from("gestionesjj_solicitudes_cita").update({ pareja_paciente_id: null }).eq("id", sol.id);
+}
+
 export async function deshacerSolicitud(admin: SupabaseClient, solicitudId: string): Promise<ResultadoDeshacer> {
   const { data } = await admin
     .from("gestionesjj_solicitudes_cita")
@@ -66,6 +132,7 @@ export async function deshacerSolicitud(admin: SupabaseClient, solicitudId: stri
     return { ok: false, error: "Esta solicitud no está aprobada ni rechazada." };
   }
 
+  const pareja = await leerParejaAprobada(admin, solicitudId);
   if (sol.estado === "aprobada") {
     // Paciente creado al aprobar: registrado despues de la solicitud y con sus mismos datos.
     let pacienteCreado = false;
@@ -84,6 +151,7 @@ export async function deshacerSolicitud(admin: SupabaseClient, solicitudId: stri
     }
     const error = await quitarCita(admin, sol.cita_id, sol.paciente_id, { borrarEventoGoogle: true, pacienteCreado });
     if (error) return { ok: false, error };
+    if (pareja) await quitarPareja(admin, sol, pareja);
   }
 
   const { data: actualizada } = await admin

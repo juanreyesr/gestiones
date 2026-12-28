@@ -191,6 +191,7 @@ export function ClinicaView() {
           </div>
         ) : (
           <PacienteExpediente
+            onAbrirPaciente={(pacienteId) => openPaciente(pacientesScreen.origen, pacienteId)}
             onDatosGuardados={() => void cargarPacientes()}
             abrirSesionId={pacientesScreen.abrirSesionId}
             iniciarCitaId={pacientesScreen.iniciarCitaId}

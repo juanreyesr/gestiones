@@ -1,7 +1,7 @@
 import { after, NextResponse } from "next/server";
 import { requireOwner } from "@/lib/server/auth";
 import { avisarDatosPendientesDeCitaNueva } from "@/lib/server/datos-pendientes";
-import { reactivarPacienteDeCita, textoReactivado } from "@/lib/server/pacientes-inactivos";
+import { reactivarPacientesDeCita, textoReactivado } from "@/lib/server/pacientes-inactivos";
 import { getSupabaseAdmin } from "@/lib/server/supabase-admin";
 import { notificar } from "@/lib/server/telegram";
 
@@ -24,10 +24,10 @@ export async function POST(request: Request) {
   if (!body?.citaId || !UUID_RE.test(body.citaId)) return NextResponse.json({ error: "Cita no válida." }, { status: 400 });
   const citaId = body.citaId;
   const admin = getSupabaseAdmin();
-  const reactivado = admin ? await reactivarPacienteDeCita(admin, citaId).catch(() => null) : null;
+  const reactivados = admin ? await reactivarPacientesDeCita(admin, citaId).catch(() => []) : [];
   after(async () => {
-    if (reactivado) await notificar("pacientes_inactivos", textoReactivado(reactivado));
+    for (const r of reactivados) await notificar("pacientes_inactivos", textoReactivado(r));
     await avisarDatosPendientesDeCitaNueva(citaId).catch(() => undefined);
   });
-  return NextResponse.json({ ok: true, reactivado: reactivado ? textoReactivado(reactivado, false) : null });
+  return NextResponse.json({ ok: true, reactivado: reactivados.map((r) => textoReactivado(r, false)).join("\n") || null });
 }

@@ -4,9 +4,11 @@ import { botonesRechazo, tokenCita, urlConfirmarPorWhatsApp } from "./cita-publi
 import { deshacerReserva, deshacerSolicitud } from "./deshacer-solicitudes";
 import { buscarPacienteParaMensaje, enviarTarjetaMensaje, pedidoMensajePaciente } from "./telegram-mensaje-paciente";
 import { buscarCitaParaConfirmar, enviarConfirmacionCita, pedidoDeConfirmacion } from "./telegram-confirmar-cita";
-import { lineaRegreso, reactivarPacienteDeCita, textoReactivado } from "./pacientes-inactivos";
+import { lineaRegreso, reactivarPacientesDeCita, textoReactivado } from "./pacientes-inactivos";
 import { botonAvisoCancelacion, buscarCitaParaCancelar, enviarTarjetaCancelar, pedidoDeCancelacion } from "./telegram-cancelar-cita";
 import { buscarCoincidencia, type Coincidencia } from "@/lib/clinica/coincidencias";
+import { leerParejasDeSolicitudes, sugerirPareja, type ParejaSolicitud } from "@/lib/clinica/pareja";
+import { botonesParejaJuntos, textoParejaSolicitud } from "./telegram-pareja";
 import { aplicarZonaDeSolicitud, conZonaSolicitud } from "@/lib/clinica/zona-solicitud";
 import { enlaceWhatsApp, textoRecordatorioCita } from "@/lib/clinica/recordatorio";
 import { recordatorioConUbicacion, type UbicacionConsultorio } from "@/lib/clinica/ubicacion";
@@ -1005,6 +1007,29 @@ export function botonesSolicitudCita(
   ];
 }
 
+/** Tarjeta de una solicitud (texto y botones), también si es de terapia de pareja. */
+export async function tarjetaSolicitud(
+  admin: SupabaseClient,
+  id: string,
+  sol: Omit<RawSolicitud, "id" | "estado">,
+  parejaLeida?: ParejaSolicitud | null,
+): Promise<{ texto: string; botones: BotonInline[][] }> {
+  const pareja = parejaLeida === undefined ? ((await leerParejasDeSolicitudes(admin, [id])).get(id) ?? null) : parejaLeida;
+  const [pacientes, ubicacion] = await Promise.all([pacientesComparables(admin), botonesUbicacionSolicitud(admin, sol)]);
+  if (!pareja) {
+    const coincidencia = buscarCoincidencia(pacientes, sol);
+    return { texto: textoSolicitudCita(sol, coincidencia), botones: botonesSolicitudCita(id, coincidencia, ubicacion) };
+  }
+  const sugerencia = await sugerirPareja(admin, pacientes, sol, pareja);
+  return {
+    texto: `${textoSolicitudCita(sol, sugerencia.solicitante)}\n${textoParejaSolicitud(sol, pareja, sugerencia)}`,
+    botones:
+      pareja.modo === "juntos"
+        ? botonesParejaJuntos(id, sol, pareja, sugerencia, ubicacion)
+        : botonesSolicitudCita(id, sugerencia.solicitante, ubicacion),
+  };
+}
+
 async function enviarSolicitudes(admin: SupabaseClient, chatId: number) {
   const { data } = await admin
     .from("gestionesjj_solicitudes_cita")
@@ -1019,12 +1044,10 @@ async function enviarSolicitudes(admin: SupabaseClient, chatId: number) {
     await enviarMensaje(chatId, "🩺 No hay solicitudes de cita por aprobar.");
     return;
   }
-  const pacientes = await pacientesComparables(admin);
+  const parejas = await leerParejasDeSolicitudes(admin, solicitudes.map((s) => s.id));
   for (const sol of solicitudes) {
-    const coincidencia = buscarCoincidencia(pacientes, sol);
-    await enviarMensaje(chatId, textoSolicitudCita(sol, coincidencia), {
-      botones: botonesSolicitudCita(sol.id, coincidencia, await botonesUbicacionSolicitud(admin, sol)),
-    });
+    const { texto, botones } = await tarjetaSolicitud(admin, sol.id, sol, parejas.get(sol.id) ?? null);
+    await enviarMensaje(chatId, texto, { botones });
   }
 }
 
@@ -1443,25 +1466,38 @@ async function procesarCallback(admin: SupabaseClient, query: CallbackQuery) {
       await editarMensaje(chatId, messageId, "🩺 Esta solicitud ya no existe.");
       return;
     }
-    const base = textoSolicitudCita(sol as RawSolicitud);
+    const pareja = (await leerParejasDeSolicitudes(admin, [id])).get(id) ?? null;
+    const base = `${textoSolicitudCita(sol as RawSolicitud)}${pareja ? `\n${textoParejaSolicitud(sol as RawSolicitud, pareja)}` : ""}`;
     // El boton de ubicacion se conserva despues de aprobar o rechazar.
     const ubicacion = await botonesUbicacionSolicitud(admin, sol as RawSolicitud);
 
-    if (accion === "ap" || accion === "vp") {
+    // Cita de pareja juntos: «p» + solicitante (v/n) + pareja (v/n/s); ver telegram-pareja.ts.
+    const juntos = pareja?.modo === "juntos" ? /^p([vn])([vns])$/.exec(accion) : null;
+    if (accion === "ap" || accion === "vp" || juntos) {
       // "vp": vincular al paciente que coincide (se recalcula al tocar el boton).
       let paciente: { id: string; nombre: string } | null = null;
-      if (accion === "vp") {
-        paciente = buscarCoincidencia(await pacientesComparables(admin), sol as RawSolicitud)?.paciente ?? null;
-        if (!paciente) {
+      let pacientePareja: { id: string; nombre: string } | null = null;
+      const vincular = accion === "vp" || juntos?.[1] === "v";
+      if (vincular || juntos?.[2] === "v") {
+        const pacientes = await pacientesComparables(admin);
+        const sugerencia = pareja
+          ? await sugerirPareja(admin, pacientes, sol as RawSolicitud, pareja)
+          : { solicitante: buscarCoincidencia(pacientes, sol as RawSolicitud), pareja: null };
+        paciente = vincular ? (sugerencia.solicitante?.paciente ?? null) : null;
+        pacientePareja = juntos?.[2] === "v" ? (sugerencia.pareja?.paciente ?? null) : null;
+        if ((vincular && !paciente) || (juntos?.[2] === "v" && !pacientePareja)) {
           await responder("Ya no encuentro al paciente que coincidía. Apruébala desde el panel.");
           return;
         }
       }
-      const { data: citaId, error } = await admin.rpc("gestionesjj_telegram_aprobar_solicitud", {
-        p_solicitud_id: id,
-        p_owner_id: config.ownerId,
-        p_paciente_id: paciente?.id ?? null,
-      });
+      const parametros = { p_solicitud_id: id, p_owner_id: config.ownerId, p_paciente_id: paciente?.id ?? null };
+      const { data: citaId, error } = juntos
+        ? await admin.rpc("gestionesjj_telegram_aprobar_solicitud_pareja", {
+            ...parametros,
+            p_pareja_paciente_id: pacientePareja?.id ?? null,
+            p_crear_pareja: juntos[2] === "n",
+          })
+        : await admin.rpc("gestionesjj_telegram_aprobar_solicitud", parametros);
       if (error) {
         await responder(error.message.slice(0, 190));
         return;
@@ -1476,11 +1512,18 @@ async function procesarCallback(admin: SupabaseClient, query: CallbackQuery) {
         ? [[{ text: "📲 Confirmarle la cita por WhatsApp", url: urlConfirmarPorWhatsApp(token) }]]
         : [];
       // Paciente inactivo que vuelve: pasa a activo y se avisa cuánto tiempo pasó.
-      const reactivado = citaId ? await reactivarPacienteDeCita(admin, citaId as string).catch(() => null) : null;
+      const reactivados = citaId ? await reactivarPacientesDeCita(admin, citaId as string).catch(() => []) : [];
+      const lineaPareja = !juntos
+        ? ""
+        : pacientePareja
+          ? `\n👥 También en el expediente de ${esc(pacientePareja.nombre)}.`
+          : juntos[2] === "n"
+            ? `\n👥 Se creó el expediente de ${esc(pareja!.nombre)}: falta su hoja de datos y su consentimiento.`
+            : `\n👥 ${esc(pareja!.nombre)} quedó solo con su nombre en la cita.`;
       await editarMensaje(
         chatId,
         messageId,
-        `${base}\n\n✅ <b>Aprobada</b>${paciente ? ` en el expediente de ${esc(paciente.nombre)}` : " — paciente nuevo creado"}. Ya está en tu agenda.${reactivado ? `\n\n${textoReactivado(reactivado)}` : ""}`,
+        `${base}\n\n✅ <b>Aprobada</b>${paciente ? ` en el expediente de ${esc(paciente.nombre)}` : " — paciente nuevo creado"}. Ya está en tu agenda.${lineaPareja}${reactivados.map((r) => `\n\n${textoReactivado(r)}`).join("")}`,
         [...confirmar, ...ubicacion, botonDeshacerSolicitud(id)],
       );
       if (citaId) {
@@ -1518,13 +1561,8 @@ async function procesarCallback(admin: SupabaseClient, query: CallbackQuery) {
       await responder((resultado.ok ? resultado.mensaje : resultado.error).slice(0, 190));
       if (!resultado.ok) return;
       // Vuelve la tarjeta original para aprobar (al paciente correcto) o rechazar.
-      const coincidencia = buscarCoincidencia(await pacientesComparables(admin), sol as RawSolicitud);
-      await editarMensaje(
-        chatId,
-        messageId,
-        `${textoSolicitudCita(sol as RawSolicitud, coincidencia)}\n\n↩️ <i>Deshecho: elige de nuevo.</i>`,
-        botonesSolicitudCita(id, coincidencia, ubicacion),
-      );
+      const tarjeta = await tarjetaSolicitud(admin, id, sol as RawSolicitud, pareja);
+      await editarMensaje(chatId, messageId, `${tarjeta.texto}\n\n↩️ <i>Deshecho: elige de nuevo.</i>`, tarjeta.botones);
       return;
     }
   }
