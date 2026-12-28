@@ -4,10 +4,12 @@ import { Check, Inbox, Mail, Phone, Undo2, UserRoundPlus, X } from "lucide-react
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { syncCitaConGoogle } from "@/lib/clinica/google-client";
 import { formatoFechaHora, formatoHora } from "@/lib/clinica/slots";
-import { aprobarSolicitud, fetchSolicitudes, rechazarSolicitud } from "@/lib/clinica/solicitudes";
+import { aprobarSolicitud, fetchSolicitudes, rechazarSolicitud, type ParejaAlAprobar } from "@/lib/clinica/solicitudes";
 import type { PacienteRow, SolicitudRow } from "@/lib/clinica/types";
 import { coincideBusqueda } from "@/lib/clinica/buscar-paciente";
 import { buscarCoincidencia } from "@/lib/clinica/coincidencias";
+import { coincidenciasPareja, leerParejaVinculada, mismoPrimerNombre } from "@/lib/clinica/pareja";
+import { getSupabaseClient } from "@/lib/supabase";
 import { fetchCoordenadasConsultorio, fetchDisponibilidad } from "@/lib/clinica/disponibilidad";
 import { enlaceWhatsApp } from "@/lib/clinica/recordatorio";
 import { deshacerResolucion } from "@/lib/clinica/reservas-google-client";
@@ -15,6 +17,66 @@ import { mensajeUbicacion, type UbicacionConsultorio } from "@/lib/clinica/ubica
 import { ModalPortal } from "../modal-portal";
 import { ReservasGoogleSection } from "./reservas-google-section";
 import { BTN_ACCENT, BTN_GHOST, EmptyState, ModalidadBadge, SectionCard, SolicitudBadge } from "./ui";
+
+function SelectorPaciente({
+  excluirId,
+  onChange,
+  pacientes,
+  value,
+}: {
+  /** El otro integrante de la pareja: no puede ser la misma persona. */
+  excluirId?: string;
+  onChange: (id: string) => void;
+  pacientes: PacienteRow[];
+  value: string;
+}) {
+  const [busqueda, setBusqueda] = useState("");
+  const sugeridos = useMemo(() => {
+    const posibles = pacientes.filter((paciente) => paciente.id !== excluirId);
+    const filtrados = posibles.filter((paciente) => coincideBusqueda(paciente, busqueda)).slice(0, 6);
+    // El paciente ya seleccionado siempre debe seguir visible en el select,
+    // aunque la busqueda actual lo filtre.
+    if (value && !filtrados.some((paciente) => paciente.id === value)) {
+      const seleccionado = posibles.find((paciente) => paciente.id === value);
+      if (seleccionado) filtrados.unshift(seleccionado);
+    }
+    return filtrados;
+  }, [busqueda, excluirId, pacientes, value]);
+
+  return (
+    <span className="mt-2 grid gap-2">
+      <input className="field" onChange={(event) => setBusqueda(event.target.value)} placeholder="Buscar paciente..." value={busqueda} />
+      <select className="field" onChange={(event) => onChange(event.target.value)} value={value}>
+        <option value="">Selecciona...</option>
+        {sugeridos.map((paciente) => (
+          <option key={paciente.id} value={paciente.id}>
+            {paciente.nombre}
+            {paciente.estado === "inactivo" ? " (inactivo)" : ""}
+          </option>
+        ))}
+      </select>
+      {pacientes.find((paciente) => paciente.id === value)?.estado === "inactivo" ? (
+        <span className="text-xs text-amber-200">♻️ Está como inactivo: al aprobar vuelve a activo y te digo cuánto tiempo pasó.</span>
+      ) : null}
+    </span>
+  );
+}
+
+/** «👥 Pareja con Luis · juntos» y, si es independiente, el horario de la otra solicitud. */
+function AvisoPareja({ solicitud }: { solicitud: SolicitudRow }) {
+  const { pareja } = solicitud;
+  if (!pareja) return null;
+  return (
+    <p className="border border-violet-300/40 bg-violet-300/10 px-3 py-2 text-sm text-violet-100" data-testid="solicitud-pareja">
+      👥 Terapia de pareja con <b>{pareja.nombre}</b>
+      {pareja.telefono ? ` (${pareja.telefono})` : ""} ·{" "}
+      {pareja.modo === "juntos"
+        ? "juntos: una sola sesión, se cobra a quien la solicitó."
+        : `independiente${pareja.otraInicio ? `: su pareja tiene su solicitud para el ${formatoFechaHora(pareja.otraInicio)}` : ""}. Cada quien paga su sesión.`}
+      {pareja.consentimientoPendiente ? " Falta que acepte el consentimiento: la llenó su pareja." : ""}
+    </p>
+  );
+}
 
 function AprobarModal({
   onAprobada,
@@ -28,23 +90,39 @@ function AprobarModal({
   solicitud: SolicitudRow;
 }) {
   // Si ya hay un paciente con el mismo telefono, correo o nombre, se propone vincularlo.
-  const [coincidencia] = useState(() => buscarCoincidencia(pacientes, solicitud));
+  const parejaSol = solicitud.pareja ?? null;
+  const juntos = parejaSol?.modo === "juntos";
+  const [sugerida] = useState(() =>
+    parejaSol ? coincidenciasPareja(pacientes, solicitud, parejaSol) : { solicitante: buscarCoincidencia(pacientes, solicitud), pareja: null }
+  );
+  const coincidencia = sugerida.solicitante;
   const [modo, setModo] = useState<"nuevo" | "existente">(solicitud.yaEsPaciente || coincidencia ? "existente" : "nuevo");
   const [pacienteId, setPacienteId] = useState(coincidencia?.paciente.id ?? "");
-  const [busqueda, setBusqueda] = useState("");
+  // null: aún no la tocó el terapeuta, vale la sugerencia (la pareja ya enlazada tiene prioridad).
+  const [modoParejaElegido, setModoPareja] = useState<"nuevo" | "existente" | "solo-nombre" | null>(null);
+  const [parejaElegida, setParejaElegida] = useState<string | null>(null);
+  const [vinculada, setVinculada] = useState<{ de: string; id: string; nombre: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const sugeridos = useMemo(() => {
-    const filtrados = pacientes.filter((paciente) => coincideBusqueda(paciente, busqueda)).slice(0, 6);
-    // El paciente ya seleccionado siempre debe seguir visible en el select,
-    // aunque la busqueda actual lo filtre.
-    if (pacienteId && !filtrados.some((paciente) => paciente.id === pacienteId)) {
-      const seleccionado = pacientes.find((paciente) => paciente.id === pacienteId);
-      if (seleccionado) filtrados.unshift(seleccionado);
-    }
-    return filtrados;
-  }, [busqueda, pacientes, pacienteId]);
+  const solicitanteId = modo === "existente" ? pacienteId : "";
+  useEffect(() => {
+    const supabase = getSupabaseClient();
+    if (!juntos || !solicitanteId || !supabase) return;
+    let vigente = true;
+    void leerParejaVinculada(supabase, solicitanteId).then((p) => {
+      if (vigente) setVinculada(p ? { de: solicitanteId, ...p } : null);
+    });
+    return () => {
+      vigente = false;
+    };
+  }, [juntos, solicitanteId]);
+
+  const enlazada =
+    parejaSol && vinculada?.de === solicitanteId && mismoPrimerNombre(vinculada.nombre, parejaSol.nombre) ? vinculada : null;
+  const sugeridaId = enlazada?.id ?? sugerida.pareja?.paciente.id ?? "";
+  const parejaId = parejaElegida ?? (sugeridaId === solicitanteId ? "" : sugeridaId);
+  const modoPareja = modoParejaElegido ?? (parejaId ? "existente" : "nuevo");
 
   const handleAprobar = async () => {
     if (saving) return;
@@ -52,9 +130,17 @@ function AprobarModal({
       setError("Selecciona el paciente a vincular.");
       return;
     }
+    let pareja: ParejaAlAprobar | null = null;
+    if (juntos) {
+      if (modoPareja === "existente" && (!parejaId || parejaId === solicitanteId)) {
+        setError("Selecciona el expediente de la pareja (debe ser otra persona).");
+        return;
+      }
+      pareja = modoPareja === "existente" ? { pacienteId: parejaId } : modoPareja === "nuevo" ? "crear" : "solo-nombre";
+    }
     setSaving(true);
     setError("");
-    const { citaId, error: err, reactivado } = await aprobarSolicitud(solicitud.id, modo === "existente" ? pacienteId : null);
+    const { citaId, error: err, reactivado } = await aprobarSolicitud(solicitud.id, modo === "existente" ? pacienteId : null, pareja);
     setSaving(false);
     if (err || !citaId) {
       setError(err ?? "No se pudo aprobar la solicitud.");
@@ -67,7 +153,7 @@ function AprobarModal({
   return (
     <ModalPortal>
       <div className="clinica-scope fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={onClose}>
-        <div className="w-full max-w-md border border-white/10 bg-slate-950 p-5" onClick={(event) => event.stopPropagation()}>
+        <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto border border-white/10 bg-slate-950 p-5" onClick={(event) => event.stopPropagation()}>
           <h3 className="text-lg font-semibold text-white">Aprobar solicitud</h3>
           <p className="mt-1 text-sm text-slate-300">
             {solicitud.nombre} · {formatoFechaHora(solicitud.inicio)} – {formatoHora(solicitud.fin)}
@@ -124,30 +210,53 @@ function AprobarModal({
                   </span>
                 ) : null}
                 {modo === "existente" ? (
-                  <span className="mt-2 grid gap-2">
-                    <input
-                      className="field"
-                      onChange={(event) => setBusqueda(event.target.value)}
-                      placeholder="Buscar paciente..."
-                      value={busqueda}
-                    />
-                    <select className="field" onChange={(event) => setPacienteId(event.target.value)} value={pacienteId}>
-                      <option value="">Selecciona...</option>
-                      {sugeridos.map((paciente) => (
-                        <option key={paciente.id} value={paciente.id}>
-                          {paciente.nombre}
-                          {paciente.estado === "inactivo" ? " (inactivo)" : ""}
-                        </option>
-                      ))}
-                    </select>
-                    {pacientes.find((paciente) => paciente.id === pacienteId)?.estado === "inactivo" ? (
-                      <span className="text-xs text-amber-200">♻️ Está como inactivo: al aprobar vuelve a activo y te digo cuánto tiempo pasó.</span>
-                    ) : null}
-                  </span>
+                  <SelectorPaciente onChange={setPacienteId} pacientes={pacientes} value={pacienteId} />
                 ) : null}
               </span>
             </label>
           </div>
+
+          {parejaSol ? (
+            <div className="mt-4 grid gap-2" data-testid="aprobar-pareja">
+              <AvisoPareja solicitud={solicitud} />
+              {juntos ? (
+                <>
+                  {(
+                    [
+                      ["existente", `${parejaSol.nombre} ya es paciente`, "La sesión también quedará en su expediente."],
+                      ["nuevo", `Crear expediente a ${parejaSol.nombre}`, "Le faltará su hoja de datos y firmar su propio consentimiento."],
+                      ["solo-nombre", "Solo dejar su nombre en la cita", "La sesión quedará únicamente en el expediente de quien la solicitó."],
+                    ] as const
+                  ).map(([valor, titulo, detalle]) => (
+                    <label
+                      className="flex cursor-pointer items-start gap-2.5 border border-white/10 bg-white/4 p-3 transition hover:border-emerald-300/40"
+                      key={valor}
+                    >
+                      <input
+                        checked={modoPareja === valor}
+                        className="mt-0.5 h-4 w-4 accent-emerald-300"
+                        name="modo-pareja"
+                        onChange={() => setModoPareja(valor)}
+                        type="radio"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold text-white">{titulo}</span>
+                        <span className="mt-0.5 block text-xs text-slate-400">{detalle}</span>
+                        {valor === "existente" && parejaId && parejaId === sugeridaId ? (
+                          <span className="mt-0.5 block text-xs text-amber-200">
+                            {enlazada ? `Ya está enlazada: ${enlazada.nombre}.` : `Parece ser ${sugerida.pareja?.paciente.nombre} (mismo ${sugerida.pareja?.por}).`}
+                          </span>
+                        ) : null}
+                        {valor === "existente" && modoPareja === "existente" ? (
+                          <SelectorPaciente excluirId={solicitanteId} onChange={setParejaElegida} pacientes={pacientes} value={parejaId} />
+                        ) : null}
+                      </span>
+                    </label>
+                  ))}
+                </>
+              ) : null}
+            </div>
+          ) : null}
 
           {error ? <div className="mt-3 border border-red-400/40 bg-red-400/10 p-3 text-sm text-red-200">{error}</div> : null}
 
@@ -319,6 +428,7 @@ export function SolicitudesView({
                     ) : null}
                   </div>
                 ) : null}
+                <AvisoPareja solicitud={solicitud} />
                 {solicitud.motivo ? <p className="text-sm leading-6 text-slate-300">“{solicitud.motivo}”</p> : null}
                 {solicitud.necesitaUbicacion ? (
                   mensajeUbicacion(solicitud.nombre, ubicacion) ? (

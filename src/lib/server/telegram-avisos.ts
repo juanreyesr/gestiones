@@ -2,16 +2,12 @@ import { conZonaSolicitud } from "@/lib/clinica/zona-solicitud";
 import { instrumentoPorId } from "@/lib/evaluaciones/instrumentos";
 import { getSupabaseAdmin } from "./supabase-admin";
 import { appUrl, esc, isTelegramConfigured, notificar, recortar } from "./telegram";
-import { buscarCoincidencia } from "@/lib/clinica/coincidencias";
 import type { ResultadoPago } from "./pagos-citas";
 import type { AvisoPago } from "./paypal";
-import { pacientesComparables } from "./reservas-google";
 import {
-  botonesSolicitudCita,
-  botonesUbicacionSolicitud,
   COLUMNAS_SOLICITUD,
   textoMensajeEstudiante,
-  textoSolicitudCita,
+  tarjetaSolicitud,
 } from "./telegram-bot";
 
 /**
@@ -31,10 +27,8 @@ export async function avisarSolicitudCita(solicitudId: string) {
   if (!solBase) return;
   // Con la zona que eligió al agendar, el aviso muestra también su hora.
   const sol = await conZonaSolicitud(admin, solicitudId, solBase);
-  const coincidencia = buscarCoincidencia(await pacientesComparables(admin), sol);
-  await notificar("citas_solicitudes", textoSolicitudCita(sol, coincidencia), {
-    botones: botonesSolicitudCita(solicitudId, coincidencia, await botonesUbicacionSolicitud(admin, sol)),
-  });
+  const { texto, botones } = await tarjetaSolicitud(admin, solicitudId, sol);
+  await notificar("citas_solicitudes", texto, { botones });
 }
 
 export async function avisarMensajeEstudiante(estudianteId: string, contenido: string | null, archivoNombre: string | null) {

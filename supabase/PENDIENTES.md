@@ -10,7 +10,9 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
   computadora y aprobar cada ventana de Supabase.
 
 ## Pendientes
-Ninguna por ahora.
+| Migración | Qué habilita |
+| --- | --- |
+| `084_gestionesjj_terapia_pareja.sql` | Terapia de pareja en `/agendar` (juntos o independiente), aprobación para ambos expedientes, pareja enlazada y copia del resumen y los acuerdos. Mientras no se aplique, la casilla no aparece en la página y todo funciona como antes. |
 
 ## Aplicadas
 | Migración | Fecha | Verificación |

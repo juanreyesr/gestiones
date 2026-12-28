@@ -178,6 +178,12 @@ export function CitaDetalleModal({
           </div>
 
           <div className="grid gap-2 text-sm text-slate-300">
+            {cita.pareja ? (
+              <div className="text-violet-200">
+                👥 Sesión de pareja con {cita.pareja.nombre}
+                {cita.pareja.pacienteId ? " (también queda en su expediente)" : ""}. Se cobra solo a {nombre}.
+              </div>
+            ) : null}
             {cita.modalidad ? <div>Modalidad: {cita.modalidad === "virtual" ? "Virtual" : "Presencial"}</div> : null}
             {cita.contactoTelefono ? <div>Teléfono: {cita.contactoTelefono}</div> : null}
             {cita.motivo ? <div>Motivo: {cita.motivo}</div> : null}
@@ -565,6 +571,7 @@ export function AgendaView({
                 <span>
                   <span className="block text-sm font-semibold text-white">
                     {cita.pacienteNombre ?? cita.contactoNombre ?? "Sin nombre"}
+                    {cita.pareja ? ` 👥 ${cita.pareja.nombre}` : ""}
                   </span>
                   <span className="mt-0.5 block text-sm text-slate-400">
                     {formatoFechaHora(cita.inicio)} – {formatoHora(cita.fin)}
@@ -654,6 +661,7 @@ export function AgendaView({
                           <span className="flex items-center gap-1">
                             <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${badge.dot}`} />
                             <span className="truncate text-[11px] font-semibold">
+                              {cita.pareja ? "👥 " : ""}
                               {cita.pacienteNombre ?? cita.contactoNombre ?? "Cita"}
                             </span>
                           </span>

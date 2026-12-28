@@ -43,7 +43,7 @@ const val = data => ({ data, error: null, count: data.length });
 const fallo = { data: null, error: { message: "DETALLE_PRIVADO_FICTICIO" }, count: null };
 const vacio = { inactivados: [], seguimientos: 0 };
 
-function cliente({ total = 1, citas = [], proximas = [], sesiones = [], fallos = {} } = {}) {
+function cliente({ total = 1, citas = [], proximas = [], sesiones = [], pareja = [], fallos = {} } = {}) {
   const pacientes = Array.from({ length: total }, (_, i) => ({
     id: "caso-" + i, nombre: "Paciente ficticio " + i, created_at: "2025-01-01T00:00:00Z",
   }));
@@ -53,7 +53,7 @@ function cliente({ total = 1, citas = [], proximas = [], sesiones = [], fallos =
     let operacion = "select", campos, opciones, datos, ids;
     const q = {
       select(c, o) { campos = c; opciones = o; return q; },
-      eq() { return q; }, lt() { return q; }, gte() { return q; }, limit() { return q; },
+      eq() { return q; }, lt() { return q; }, gte() { return q; }, limit() { return q; }, not() { return q; },
       in(k, v) { if (k === "id" || k === "paciente_id") ids = v; return q; },
       update(v) { operacion = "update"; datos = v; return q; },
       delete() { operacion = "delete"; return q; },
@@ -66,11 +66,13 @@ function cliente({ total = 1, citas = [], proximas = [], sesiones = [], fallos =
           }
           const tipo = tabla === "gestionesjj_pacientes" ? "pacientes"
             : tabla === "gestionesjj_sesiones" ? "sesiones"
+            : campos === "pareja_paciente_id" ? "pareja"
             : campos === "paciente_id,inicio" ? "citas" : "proximas";
           const lote = ids?.[0] === "caso-150" ? 2 : 1;
           lecturas.push({ tipo, lote, opciones });
           const respuesta = fallos[tipo + "-" + lote] ?? fallos[tipo];
           if (respuesta instanceof Error) throw respuesta;
+          if (tipo === "pareja") return respuesta ?? val(pareja);
           return respuesta ?? val(tipo === "pacientes" ? pacientes.filter(p => !inactivos.has(p.id)) :
             ({ citas, proximas, sesiones }[tipo]).filter(x => ids.includes(x.paciente_id)));
         }).then(resolve, reject);
@@ -81,7 +83,7 @@ function cliente({ total = 1, citas = [], proximas = [], sesiones = [], fallos =
   return { admin, cambios, lecturas };
 }
 
-for (const lectura of ["pacientes", "citas", "proximas", "sesiones"]) {
+for (const lectura of ["pacientes", "citas", "proximas", "sesiones", "pareja"]) {
   test("error devuelto en " + lectura + ": no hay cambios", async (t) => {
     const c = cliente({ fallos: { [lectura]: fallo } });
     const log = t.mock.method(console, "warn", () => {});
@@ -91,6 +93,17 @@ for (const lectura of ["pacientes", "citas", "proximas", "sesiones"]) {
     assert.doesNotMatch(log.mock.calls[0].arguments.join(" "), /DETALLE_PRIVADO|caso-0/);
   });
 }
+
+test("quien asiste como pareja a una cita próxima no pasa a inactivo", async () => {
+  const c = cliente({ total: 2, pareja: [{ pareja_paciente_id: "caso-0" }] });
+  const { inactivados } = await marcarPacientesInactivos(c.admin, ahora);
+  assert.deepEqual(inactivados.map((p) => p.id), ["caso-1"]);
+});
+
+test("sin la migración 084 la revisión funciona como antes", async () => {
+  const c = cliente({ fallos: { pareja: { data: null, count: null, error: { code: "42703" } } } });
+  assert.equal((await marcarPacientesInactivos(c.admin, ahora)).inactivados.length, 1);
+});
 
 test("lote posterior incompleto: tampoco se escribe el primer lote", async (t) => {
   t.mock.method(console, "warn", () => {});

@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { COSTO_EXTRANJERO, COSTO_GUATEMALA, estaEnGuatemala, MAX_AVISO_ZONA } from "@/lib/clinica/costo-consulta";
 import type { SlotPublico } from "@/lib/clinica/slots";
+import { PAREJA_INICIAL, ParejaCampos, parejaCompleta, parejaParaEnviar, telefonoCompleto, type FormPareja } from "./pareja-campos";
 import {
   mismaHoraQueConsultorio,
   nombreZona,
@@ -214,13 +215,16 @@ function ZonaFija({ aviso, onAvisar, zona }: { aviso: string; onAvisar: (lugar: 
   );
 }
 
-function CostoConsulta({ enGuatemala }: { enGuatemala: boolean }) {
+function CostoConsulta({ enGuatemala, nota }: { enGuatemala: boolean; nota?: string | null }) {
   return (
     <div
       className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3"
       data-testid="costo-consulta"
     >
-      <span className="text-sm text-slate-600">Costo de la consulta</span>
+      <span className="text-sm text-slate-600">
+        Costo de la consulta
+        {nota ? <span className="block text-xs text-slate-500">{nota}</span> : null}
+      </span>
       <b className="text-lg text-slate-900">{enGuatemala ? COSTO_GUATEMALA : COSTO_EXTRANJERO}</b>
     </div>
   );
@@ -228,7 +232,7 @@ function CostoConsulta({ enGuatemala }: { enGuatemala: boolean }) {
 
 type Paso = "cargando" | "inactivo" | "dia" | "hora" | "datos" | "enviado";
 
-type BookingInfo = { activo: boolean; duracionMin: number; zonaHoraria: string; consentimientoTexto?: string | null; pais?: string | null };
+type BookingInfo = { activo: boolean; duracionMin: number; zonaHoraria: string; consentimientoTexto?: string | null; pais?: string | null; parejaDisponible?: boolean };
 
 export function BookingPage() {
   const [paso, setPaso] = useState<Paso>("cargando");
@@ -252,6 +256,8 @@ export function BookingPage() {
   const [modalidad, setModalidad] = useState<"presencial" | "virtual" | null>(null);
   const [necesitaUbicacion, setNecesitaUbicacion] = useState(false);
   const [consentimiento, setConsentimiento] = useState(false);
+  const [pareja, setPareja] = useState<FormPareja>(PAREJA_INICIAL);
+  const cambiarPareja = (cambios: Partial<FormPareja>) => setPareja((actual) => ({ ...actual, ...cambios }));
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
 
@@ -290,6 +296,15 @@ export function BookingPage() {
 
   const porDia = useMemo(() => agruparPorDia(slots, zonaVisitante), [slots, zonaVisitante]);
   const dias = useMemo(() => diasDelCalendario(Array.from(porDia.keys()).sort(), zonaVisitante), [porDia, zonaVisitante]);
+  // Horarios para la sesión independiente de la pareja: los libres, menos el ya elegido.
+  const diasPareja = useMemo(
+    () =>
+      Array.from(porDia.entries())
+        .map(([clave, delDia]) => ({ clave, titulo: fechaLargaTitulo(clave), slots: delDia.filter((s) => s.inicio !== slotElegido?.inicio) }))
+        .filter((d) => d.slots.length > 0)
+        .sort((a, b) => a.clave.localeCompare(b.clave)),
+    [porDia, slotElegido]
+  );
   const distintaDeGuatemala = slotElegido ? !mismaHoraQueConsultorio(zonaVisitante, slotElegido.inicio) : false;
 
   const enGuatemala = estaEnGuatemala({ zona: zonaNavegador, paisConexion: info?.pais });
@@ -298,6 +313,7 @@ export function BookingPage() {
     setZonaVisitante(zona);
     // El país del teléfono sigue a la zona mientras la persona no haya escrito su número.
     if (!telefono.trim()) setPaisTelefono(paisDeZona(zona));
+    cambiarPareja({ dia: "", slot: null });
     // Un día elegido puede cambiar de fecha con otra zona: se vuelve a elegir.
     if (paso === "hora") setPaso("dia");
   };
@@ -308,7 +324,14 @@ export function BookingPage() {
     telefono.trim().length > 0 &&
     tipoPaciente !== null &&
     modalidad !== null &&
+    parejaCompleta(pareja) &&
     consentimiento;
+  const parejaIndependiente = pareja.activa && pareja.modo === "independiente";
+  const notaCosto = !pareja.activa
+    ? null
+    : parejaIndependiente
+      ? "Por persona: cada quien paga su sesión."
+      : "Una sola sesión para los dos.";
   // Las sesiones presenciales son en el consultorio, en Guatemala.
   const presencialDisponible = paisTelefono === "GT";
 
@@ -327,9 +350,7 @@ export function BookingPage() {
         body: JSON.stringify({
           nombre: nombre.trim(),
           // Se guarda con "+codigo" para que el WhatsApp y el pais del paciente salgan bien.
-          telefono: telefono.trim().startsWith("+")
-            ? telefono.trim()
-            : `+${paisPorCodigo(paisTelefono).prefijo} ${telefono.trim()}`,
+          telefono: telefonoCompleto(telefono, paisTelefono),
           email: email.trim() || null,
           // Con «Seguimiento a la sesión anterior» no se envía la pregunta del motivo.
           motivo: tipoPaciente === "existente" && darSeguimiento ? null : motivo.trim() || null,
@@ -343,6 +364,7 @@ export function BookingPage() {
           // Para que la confirmación y los recordatorios le lleguen en su hora.
           zonaHoraria: zonaVisitante,
           avisoZona: enGuatemala ? null : avisoZona.trim() || null,
+          pareja: parejaParaEnviar(pareja, paisTelefono),
           empresa,
         }),
       });
@@ -352,6 +374,7 @@ export function BookingPage() {
         setError(body?.error ?? "No se pudo enviar la solicitud. Intente de nuevo.");
         if (response.status === 409 || response.status === 422) {
           // El horario pudo haberse ocupado: recargar disponibilidad.
+          cambiarPareja({ slot: null });
           void cargar();
         }
         return;
@@ -416,6 +439,7 @@ export function BookingPage() {
               </div>
             ) : (
               <div className="grid gap-4">
+                {error ? <div className="rounded-lg bg-red-50 p-3 text-sm text-red-600">{error}</div> : null}
                 {enGuatemala ? (
                   <SelectorZona onCambiar={cambiarZona} zona={zonaVisitante} zonaNavegador={zonaNavegador} />
                 ) : (
@@ -432,6 +456,7 @@ export function BookingPage() {
                         className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-4 text-left transition enabled:hover:border-emerald-300 enabled:hover:bg-emerald-50/50 disabled:cursor-not-allowed disabled:bg-slate-50"
                         disabled={lleno}
                         onClick={() => {
+                          setError("");
                           setDiaElegido(dia);
                           setPaso("hora");
                         }}
@@ -479,6 +504,7 @@ export function BookingPage() {
                     className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-900 transition hover:border-emerald-300 hover:bg-emerald-50"
                     onClick={() => {
                       setSlotElegido(slot);
+                      if (pareja.slot?.inicio === slot.inicio) cambiarPareja({ slot: null });
                       setPaso("datos");
                     }}
                     type="button"
@@ -585,8 +611,20 @@ export function BookingPage() {
                   />
                 </span>
               </label>
+              {info?.parejaDisponible ? (
+                <ParejaCampos
+                  dias={diasPareja}
+                  hora={(iso) => horaEn(iso, zonaVisitante)}
+                  onChange={cambiarPareja}
+                  paisSolicitante={paisTelefono}
+                  pareja={pareja}
+                  pideConsentimiento={Boolean(info.consentimientoTexto)}
+                />
+              ) : null}
               <div className="grid gap-1.5">
-                <span className="text-xs font-semibold uppercase text-slate-500">Modalidad de la sesión *</span>
+                <span className="text-xs font-semibold uppercase text-slate-500">
+                  {parejaIndependiente ? "Modalidad de tu sesión *" : "Modalidad de la sesión *"}
+                </span>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     className={`rounded-lg border px-3 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${modalidad === "presencial" ? "border-emerald-400 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}
@@ -702,7 +740,7 @@ export function BookingPage() {
                 value={empresa}
               />
 
-              <CostoConsulta enGuatemala={enGuatemala} />
+              <CostoConsulta enGuatemala={enGuatemala} nota={notaCosto} />
 
               {error ? <div className="rounded-lg bg-red-50 p-3 text-sm text-red-600">{error}</div> : null}
 
@@ -718,6 +756,7 @@ export function BookingPage() {
               {!datosCompletos ? (
                 <p className="text-center text-xs text-slate-400">
                   Completa nombre, teléfono, si es tu primera vez y acepta el consentimiento para habilitar el botón.
+                  {pareja.activa && !parejaCompleta(pareja) ? " Falta completar los datos de tu pareja." : ""}
                 </p>
               ) : null}
             </div>
@@ -735,6 +774,13 @@ export function BookingPage() {
                 {distintaDeGuatemala ? ` (tu hora; en Guatemala, ${horaEn(slotElegido.inicio, ZONA_CONSULTORIO)})` : ""} quedó
                 pendiente de confirmación. Recibirás la confirmación por teléfono o correo.
               </p>
+              {pareja.activa ? (
+                <p className="mx-auto max-w-sm text-sm leading-6 text-slate-600">
+                  {parejaIndependiente && pareja.slot
+                    ? `También solicitaste la sesión de ${pareja.nombre.trim()}: ${fechaLargaTitulo(claveDia(pareja.slot.inicio, zonaVisitante)).toLowerCase()}, ${horaEn(pareja.slot.inicio, zonaVisitante)}. Cada sesión se confirma por separado.`
+                    : `Es una cita de pareja con ${pareja.nombre.trim()}: asisten juntos a la misma sesión.`}
+                </p>
+              ) : null}
             </div>
           ) : null}
         </div>

@@ -7,7 +7,7 @@ import { fetchGoogleBusy, syncCitaConGoogle } from "@/lib/clinica/google-client"
 import { opcionesProximaCita, type BaseProximaCita } from "@/lib/clinica/proxima-cita";
 import { enlaceWhatsApp, textoCitaAgendada } from "@/lib/clinica/recordatorio";
 import { formatoHora } from "@/lib/clinica/slots";
-import type { PacienteRow } from "@/lib/clinica/types";
+import type { PacienteRow, ParejaCita } from "@/lib/clinica/types";
 import { paisDe, zonaDe } from "@/lib/paises";
 import { IconoWhatsApp } from "./boton-whatsapp-paciente";
 import { CitaForm } from "./cita-form";
@@ -45,12 +45,15 @@ export function AgendarProxima({
   base,
   onAgendada,
   paciente,
+  pareja,
   sesionGuardada,
 }: {
   /** Última cita o sesión; null si todavía no hay ninguna. */
   base: BaseProximaCita | null;
   onAgendada: (inicio: string) => void;
   paciente: PacienteRow;
+  /** La última cita fue de pareja (juntos): se propone que la próxima también lo sea. */
+  pareja: ParejaCita | null;
   /** Se acaba de finalizar la sesión: el título lo confirma. */
   sesionGuardada: boolean;
 }) {
@@ -58,7 +61,9 @@ export function AgendarProxima({
   const [elegida, setElegida] = useState<string | null>(null);
   const [formAbierto, setFormAbierto] = useState(false);
   const [guardando, setGuardando] = useState(false);
+  const [conPareja, setConPareja] = useState(true);
   const [error, setError] = useState("");
+  const parejaCita = conPareja ? pareja : null;
 
   const baseInicio = base?.inicio ?? null;
   const duracionMin = base?.duracionMin ?? 50;
@@ -101,7 +106,7 @@ export function AgendarProxima({
       modalidad,
       motivo: null,
       notas: null,
-    });
+    }, parejaCita);
     setGuardando(false);
     if (err || !id) {
       setError(err ?? "No se pudo crear la cita.");
@@ -148,6 +153,13 @@ export function AgendarProxima({
         </button>
       </div>
 
+      {pareja ? (
+        <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-violet-100">
+          <input checked={conPareja} className="h-4 w-4 accent-violet-300" onChange={(event) => setConPareja(event.target.checked)} type="checkbox" />
+          👥 Cita de pareja con {pareja.nombre}
+        </label>
+      ) : null}
+
       {opcion ? (
         <button className={`${BTN_ACCENT} w-fit`} disabled={guardando} onClick={() => void agendar()} type="button">
           <CalendarPlus className="h-4 w-4" />
@@ -169,6 +181,7 @@ export function AgendarProxima({
             onAgendada(inicio);
           }}
           pacienteInicialId={paciente.id}
+          pareja={parejaCita}
           pacientes={[paciente]}
         />
       ) : null}

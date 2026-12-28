@@ -80,11 +80,23 @@ export function textoReactivado(r: Reactivado, html = true) {
   return `♻️ ${b(r.nombre)} estaba como paciente ${b("inactivo")}. ${ultima} Ya quedó otra vez como activo.${seguimientos}`;
 }
 
-/** Si la cita es de un paciente inactivo, lo pasa a activo y devuelve los datos para el aviso. */
-export async function reactivarPacienteDeCita(admin: SupabaseClient, citaId: string): Promise<Reactivado | null> {
-  const { data: cita } = await admin.from("gestionesjj_citas").select("paciente_id,inicio").eq("id", citaId).maybeSingle();
-  const pacienteId = (cita as { paciente_id: string | null } | null)?.paciente_id;
-  if (!pacienteId) return null;
+/** Si la cita es de pacientes inactivos (quien la pidió o su pareja), los pasa a activos y devuelve los datos para el aviso. */
+export async function reactivarPacientesDeCita(admin: SupabaseClient, citaId: string): Promise<Reactivado[]> {
+  const { data } = await admin.from("gestionesjj_citas").select("paciente_id,inicio").eq("id", citaId).maybeSingle();
+  const cita = data as { paciente_id: string | null; inicio: string } | null;
+  if (!cita) return [];
+  // Aparte: la columna llega con la migración 084.
+  const { data: extra } = await admin.from("gestionesjj_citas").select("pareja_paciente_id").eq("id", citaId).maybeSingle();
+  const parejaId = (extra as { pareja_paciente_id?: string | null } | null)?.pareja_paciente_id;
+  const hechos: Reactivado[] = [];
+  for (const id of [cita.paciente_id, parejaId]) {
+    const reactivado = id ? await reactivarPaciente(admin, id, cita.inicio) : null;
+    if (reactivado) hechos.push(reactivado);
+  }
+  return hechos;
+}
+
+async function reactivarPaciente(admin: SupabaseClient, pacienteId: string, inicio: string): Promise<Reactivado | null> {
   const { data: cambiado } = await admin
     .from("gestionesjj_pacientes")
     .update({ estado: "activo" })
@@ -94,7 +106,7 @@ export async function reactivarPacienteDeCita(admin: SupabaseClient, citaId: str
   const nombre = (cambiado?.[0] as { nombre: string } | undefined)?.nombre;
   if (!nombre) return null;
   const [ultima, { count }] = await Promise.all([
-    ultimaSesion(admin, pacienteId, (cita as { inicio: string }).inicio),
+    ultimaSesion(admin, pacienteId, inicio),
     admin
       .from("gestionesjj_evaluacion_seguimientos")
       .select("id", { count: "exact", head: true })
@@ -149,6 +161,18 @@ export async function marcarPacientesInactivos(admin: SupabaseClient, ahora = ne
     if (!actual || Date.parse(fecha) > Date.parse(actual)) ultima.set(id, fecha);
   };
   const recientes = new Set<string>();
+  // Quien asiste como pareja a una cita reciente o próxima tampoco está inactivo (columna de la migración 084).
+  const comoPareja = await admin
+    .from("gestionesjj_citas")
+    .select("pareja_paciente_id", { count: "exact" })
+    .not("pareja_paciente_id", "is", null)
+    .in("estado", ["pendiente", "confirmada"])
+    .gte("inicio", limite)
+    .limit(5000);
+  if ((comoPareja.error as { code?: string } | null)?.code !== "42703") {
+    if (!lecturaCompleta(comoPareja, "citas_pareja")) return sinInactivaciones();
+    for (const c of comoPareja.data as { pareja_paciente_id: string }[]) recientes.add(c.pareja_paciente_id);
+  }
   // Por lotes, para no pasar el límite de longitud de la URL.
   for (let i = 0; i < ids.length; i += 150) {
     const lote = ids.slice(i, i + 150);

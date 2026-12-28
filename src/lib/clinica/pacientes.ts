@@ -1,5 +1,6 @@
 import { eliminarArchivosDePaciente } from "./documentos";
 import { getSupabaseClient } from "@/lib/supabase";
+import { leerParejaVinculada } from "./pareja";
 import type { Responsable } from "./consentimiento";
 import type { HijoInfo, Moneda, PacienteEstado, PacientePayload, PacienteRow } from "./types";
 
@@ -259,4 +260,18 @@ export async function fetchConsentimientos(pacienteId: string) {
     })),
     error: null,
   };
+}
+
+/** Pareja enlazada al expediente (null si no hay). */
+export async function fetchParejaVinculada(pacienteId: string) {
+  const supabase = getSupabaseClient();
+  return supabase ? leerParejaVinculada(supabase, pacienteId) : null;
+}
+
+/** Quita el enlace entre los dos expedientes. Devuelve el error, si hubo. */
+export async function desvincularPareja(pacienteId: string) {
+  const supabase = getSupabaseClient();
+  if (!supabase) return "Faltan las variables de Supabase.";
+  const { error } = await supabase.from("gestionesjj_pacientes").update({ pareja_id: null }).or(`id.eq.${pacienteId},pareja_id.eq.${pacienteId}`);
+  return error?.message ?? null;
 }

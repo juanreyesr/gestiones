@@ -15,7 +15,11 @@ export async function GET(request: Request) {
     return NextResponse.json({ activo: false, duracionMin: 50, zonaHoraria: "America/Guatemala" });
   }
 
-  const { data, error } = await supabase.rpc("gestionesjj_public_booking_info");
+  const [{ data, error }, pareja] = await Promise.all([
+    supabase.rpc("gestionesjj_public_booking_info"),
+    // Existe desde la migración 084: sin ella la página no ofrece terapia de pareja.
+    supabase.rpc("gestionesjj_public_pareja_disponible"),
+  ]);
   if (error || !data || (Array.isArray(data) && data.length === 0)) {
     return NextResponse.json({ activo: false, duracionMin: 50, zonaHoraria: "America/Guatemala" });
   }
@@ -33,6 +37,7 @@ export async function GET(request: Request) {
       duracionMin: row.duracion_min,
       zonaHoraria: row.zona_horaria,
       consentimientoTexto: row.consentimiento_texto,
+      parejaDisponible: pareja.data === true,
       // País de la conexión (lo agrega Vercel): decide en qué moneda se muestra el costo.
       pais: request.headers.get("x-vercel-ip-country"),
     },

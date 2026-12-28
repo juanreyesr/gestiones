@@ -1,4 +1,5 @@
 import type { Responsable } from "./consentimiento";
+import type { ParejaSolicitud } from "./pareja";
 
 export type PacienteEstado = "activo" | "inactivo" | "alta";
 export type SesionEstado = "en_curso" | "finalizada";
@@ -177,7 +178,12 @@ export type CitaRow = {
   moneda: Moneda | null;
   /** Lo que entregó realmente el paciente (null = pagó justo lo que le tocaba). */
   montoPagado: number | null;
+  /** Cita de pareja (juntos): la otra persona. El cobro es solo de `pacienteId`. */
+  pareja?: ParejaCita | null;
 };
+
+/** `pacienteId` null: solo quedó el nombre, sin expediente. */
+export type ParejaCita = { nombre: string; pacienteId: string | null };
 
 export type SolicitudRow = {
   id: string;
@@ -196,6 +202,7 @@ export type SolicitudRow = {
   darSeguimiento: boolean;
   modalidad: "presencial" | "virtual" | null;
   necesitaUbicacion: boolean;
+  pareja?: ParejaSolicitud | null;
 };
 
 export type RangoHorario = { inicio: string; fin: string };

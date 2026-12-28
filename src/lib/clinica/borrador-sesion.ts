@@ -21,7 +21,7 @@ export type BorradorCierre = {
   propuestas: Array<PropuestaClinica & { guardar: boolean }>;
 };
 
-type BorradorSesion = { notas?: string; cumplidos?: string[]; cierre?: BorradorCierre };
+type BorradorSesion = { notas?: string; cumplidos?: string[]; cierre?: BorradorCierre; copiarAPareja?: boolean };
 
 const borradores = new Map<string, BorradorSesion>();
 

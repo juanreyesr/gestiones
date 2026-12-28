@@ -205,9 +205,25 @@ export type FinalizarSesionInput = {
   noAplicaIds: string[];
   /** Propuestas de la IA que se guardan en el historial de la sesion. */
   propuestasIa: PropuestaClinica[];
+  /** Sesión de pareja: copiar el resumen y los acuerdos nuevos al expediente de la otra persona. */
+  copiarAPareja: boolean;
 };
 
-export async function finalizarSesion(input: FinalizarSesionInput) {
+/** `parejaCopiada`: null si no se pidió; false si la sesión se guardó pero la copia falló. */
+export async function finalizarSesion(input: FinalizarSesionInput): Promise<{ error: string | null; parejaCopiada: boolean | null }> {
+  const { error } = await guardarCierre(input);
+  if (error || !input.copiarAPareja) return { error, parejaCopiada: null };
+  // La sesión ya quedó guardada: si la copia falla se avisa, pero no se repite el cierre.
+  const supabase = getSupabaseClient();
+  const copia = await supabase?.rpc("gestionesjj_copiar_sesion_pareja", {
+    p_sesion_id: input.sesionId,
+    p_compromisos: input.compromisos,
+    p_tareas: input.tareas,
+  });
+  return { error: null, parejaCopiada: Boolean(copia && !copia.error) };
+}
+
+async function guardarCierre(input: FinalizarSesionInput) {
   const supabase = getSupabaseClient();
   if (!supabase) return { error: "Faltan las variables de Supabase." };
 
