@@ -77,31 +77,62 @@ export function CalendarioAcademicoView() {
   const [observaciones, setObservaciones] = useState<string[]>([]);
   const [nuevoAnio, setNuevoAnio] = useState("");
   const archivoRef = useRef<HTMLInputElement | null>(null);
+  const anioActual = useRef<number | null>(null);
+  const importacionEnCurso = useRef(false);
+  const cargaEnCurso = useRef(true);
+  const versionCarga = useRef(0);
+  const guardadoEnCurso = useRef(false);
+  const bloqueado = cargando || guardando || leyendo;
+
+  function accionesBloqueadas() {
+    return importacionEnCurso.current || cargaEnCurso.current || guardadoEnCurso.current || guardando;
+  }
 
   const cargar = useCallback(async (anioElegido?: number) => {
-    const supabase = getSupabaseClient();
-    let lista: EventoAcademico[] = EVENTOS_2027;
-    let falta = true;
-    if (supabase) {
-      const { data, error } = await supabase.from(TABLA).select("anio,trimestre,tipo,modalidad,desde,hasta,nombre").order("desde");
-      if (!error) {
-        falta = false;
-        lista = ((data ?? []) as EventoAcademico[]).sort(ordenarEventos);
-      } else if (!faltaTabla(error)) {
-        setMensaje({ tipo: "error", texto: `No se pudo leer el calendario: ${error.message}` });
+    const version = ++versionCarga.current;
+    cargaEnCurso.current = true;
+    setCargando(true);
+    try {
+      const supabase = getSupabaseClient();
+      let lista: EventoAcademico[] = EVENTOS_2027;
+      let falta = true;
+      if (supabase) {
+        const { data, error, count } = await supabase.from(TABLA)
+          .select("anio,trimestre,tipo,modalidad,desde,hasta,nombre", { count: "exact" }).order("desde");
+        if (!error && data && count === data.length) {
+          falta = false;
+          lista = (data as EventoAcademico[]).sort(ordenarEventos);
+        } else if (!faltaTabla(error) || anioElegido !== undefined) {
+          throw new Error(error?.message ?? "La lectura del calendario fue incompleta.");
+        }
+      } else if (anioElegido !== undefined) {
+        throw new Error("No se pudo conectar al calendario.");
+      }
+      if (version !== versionCarga.current) return false;
+      setSinTabla(falta);
+      setTodos(lista);
+      const anios = [...new Set(lista.map((e) => e.anio))].sort();
+      const hoy = hoyGt();
+      const vigente = anios.find((a) => lista.some((e) => e.anio === a && e.hasta >= hoy)) ?? anios[anios.length - 1] ?? Number(hoy.slice(0, 4));
+      const elegido = anioElegido ?? vigente;
+      anioActual.current = elegido;
+      setAnio(elegido);
+      setFilas(lista.filter((e) => e.anio === elegido).map(conClave));
+      setCambios(false);
+      setObservaciones([]);
+      return true;
+    } catch (error) {
+      if (version !== versionCarga.current) return false;
+      // No sustituir un borrador ni una lectura conocida por una respuesta incompleta.
+      if (anioElegido === undefined) setSinTabla(true);
+      setMensaje({ tipo: "error", texto: `No se pudo leer el calendario: ${error instanceof Error ? error.message : "error desconocido"}` });
+      return false;
+    } finally {
+      if (version === versionCarga.current) {
+        cargaEnCurso.current = false;
+        setCargando(false);
       }
     }
-    setSinTabla(falta);
-    setTodos(lista);
-    const anios = [...new Set(lista.map((e) => e.anio))].sort();
-    const hoy = hoyGt();
-    const vigente = anios.find((a) => lista.some((e) => e.anio === a && e.hasta >= hoy)) ?? anios[anios.length - 1] ?? Number(hoy.slice(0, 4));
-    const elegido = anioElegido ?? vigente;
-    setAnio(elegido);
-    setFilas(lista.filter((e) => e.anio === elegido).map(conClave));
-    setCambios(false);
-    setObservaciones([]);
-    setCargando(false);
   }, []);
 
   useEffect(() => {
@@ -118,7 +149,9 @@ export function CalendarioAcademicoView() {
   const proximos = useMemo(() => proximosEventos(todos, hoyGt(), 30), [todos]);
 
   function elegirAnio(valor: number) {
+    if (accionesBloqueadas()) return;
     if (cambios && !window.confirm("Hay cambios sin guardar en este año. ¿Descartarlos?")) return;
+    anioActual.current = valor;
     setAnio(valor);
     setFilas(todos.filter((e) => e.anio === valor).map(conClave));
     setCambios(false);
@@ -127,6 +160,7 @@ export function CalendarioAcademicoView() {
   }
 
   function crearAnio() {
+    if (accionesBloqueadas()) return;
     const valor = Number(nuevoAnio);
     if (!Number.isInteger(valor) || valor < 2020 || valor > 2100) {
       setMensaje({ tipo: "error", texto: "Escribe un año válido, por ejemplo 2028." });
@@ -137,11 +171,13 @@ export function CalendarioAcademicoView() {
   }
 
   function editar(clave: string, cambio: Partial<EventoAcademico>) {
+    if (accionesBloqueadas()) return;
     setFilas((actuales) => actuales.map((f) => (f.clave === clave ? { ...f, ...cambio } : f)));
     setCambios(true);
   }
 
   function agregar(trimestre: Trimestre) {
+    if (accionesBloqueadas()) return;
     if (!anio) return;
     const dia = `${anio}-01-01`;
     setFilas((actuales) => [...actuales, conClave({ anio, trimestre, tipo: "otro", modalidad: "general", desde: dia, hasta: dia, nombre: "" })]);
@@ -149,13 +185,16 @@ export function CalendarioAcademicoView() {
   }
 
   function quitar(clave: string) {
+    if (accionesBloqueadas()) return;
     setFilas((actuales) => actuales.filter((f) => f.clave !== clave));
     setCambios(true);
   }
 
   async function subirImagen(archivo: File) {
-    if (!anio) return;
+    if (!anio || anio !== anioActual.current || accionesBloqueadas()) return;
+    const anioImportado = anio;
     if (filas.length && !window.confirm(`Se reemplazarán en pantalla las ${filas.length} fechas de ${anio} por las de la imagen (nada se guarda hasta que pulses «Guardar»). ¿Continuar?`)) return;
+    importacionEnCurso.current = true;
     setLeyendo(true);
     setMensaje(null);
     setObservaciones([]);
@@ -168,10 +207,15 @@ export function CalendarioAcademicoView() {
       const res = await fetch("/api/coordinacion/calendario/extraer", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ imagen, anio }),
+        body: JSON.stringify({ imagen, anio: anioImportado }),
       });
       const json = (await res.json().catch(() => null)) as { eventos?: EventoAcademico[]; observaciones?: string[]; error?: string } | null;
       if (!res.ok || !json?.eventos) throw new Error(json?.error ?? "No se pudo leer la imagen.");
+      // La respuesta nunca debe sustituir un año distinto al solicitado.
+      if (anioActual.current !== anioImportado) return;
+      if (json.eventos.some((evento) => evento.anio !== anioImportado)) {
+        throw new Error("La respuesta contiene eventos de otro calendario. No se cambiaron las fechas.");
+      }
       setFilas(json.eventos.sort(ordenarEventos).map(conClave));
       setObservaciones(json.observaciones ?? []);
       setCambios(true);
@@ -182,13 +226,14 @@ export function CalendarioAcademicoView() {
     } catch (error) {
       setMensaje({ tipo: "error", texto: error instanceof Error ? error.message : "No se pudo leer la imagen." });
     } finally {
+      importacionEnCurso.current = false;
       setLeyendo(false);
       if (archivoRef.current) archivoRef.current.value = "";
     }
   }
 
   async function guardar() {
-    if (!anio) return;
+    if (!anio || accionesBloqueadas()) return;
     const errores: string[] = [];
     for (const f of filas) {
       const nombre = f.nombre?.trim() || TIPOS_EVENTO[f.tipo].nombre;
@@ -201,37 +246,49 @@ export function CalendarioAcademicoView() {
     }
     const supabase = getSupabaseClient();
     if (!supabase) return;
-    setGuardando(true);
-    setMensaje(null);
-    // Se reemplaza el año completo: así lo que se borró en pantalla también se borra en la base.
-    const { error: errorBorrar } = await supabase.from(TABLA).delete().eq("anio", anio);
-    if (errorBorrar) {
-      setGuardando(false);
-      setMensaje({ tipo: "error", texto: `No se pudo guardar: ${errorBorrar.message}` });
+    if (filas.some((f) => f.anio !== anio)) {
+      setMensaje({ tipo: "error", texto: "Hay fechas de otro año. No se guardó nada." });
       return;
     }
-    if (filas.length) {
-      const { error } = await supabase.from(TABLA).insert(
-        filas.map((f) => ({
-          anio,
-          trimestre: f.trimestre,
-          tipo: f.tipo,
-          modalidad: f.modalidad,
-          desde: f.desde,
-          hasta: f.hasta,
-          nombre: f.nombre?.trim() || null,
-        })),
-      );
-      if (error) {
-        // Las filas siguen en pantalla: se puede volver a pulsar «Guardar».
-        setGuardando(false);
-        setMensaje({ tipo: "error", texto: `No se pudieron guardar las fechas (vuelve a intentarlo): ${error.message}` });
+    if (!filas.length && !window.confirm(`¿Eliminar todas las fechas del calendario ${anio}?`)) return;
+    const original = todos.filter((e) => e.anio === anio).map((e) => ({
+      anio: e.anio, trimestre: e.trimestre, tipo: e.tipo, modalidad: e.modalidad,
+      desde: e.desde, hasta: e.hasta, nombre: e.nombre ?? null,
+    }));
+    const eventos = filas.map((f) => ({
+      anio: f.anio, trimestre: f.trimestre, tipo: f.tipo, modalidad: f.modalidad,
+      desde: f.desde, hasta: f.hasta, nombre: f.nombre?.trim() || null,
+    }));
+    guardadoEnCurso.current = true;
+    setGuardando(true);
+    setMensaje(null);
+    try {
+      // La base compara la lectura original y reemplaza todo en una transacción.
+      // Si falla la RPC, nunca volver al borrado/inserción separados.
+      const { data, error } = await supabase.rpc("gestionesjj_guardar_calendario", {
+        p_anio: anio, p_original: original, p_eventos: eventos,
+      });
+      if (error || data !== eventos.length) {
+        const detalle = error?.code === "PGRST202"
+          ? "Falta instalar la actualización de guardado seguro."
+          : error?.message ?? "No se confirmó el guardado. Comprueba el calendario antes de reintentar.";
+        setMensaje({ tipo: "error", texto: `No se pudo confirmar el guardado: ${detalle}` });
         return;
       }
+      // Conservar el resultado confirmado si la recarga falla.
+      setTodos((anteriores) => [...anteriores.filter((e) => e.anio !== anio), ...eventos].sort(ordenarEventos));
+      setCambios(false);
+      setObservaciones([]);
+      const recargado = await cargar(anio);
+      setMensaje(recargado
+        ? { tipo: "ok", texto: `Calendario ${anio} guardado (${eventos.length} fechas). El bot de Telegram ya responde con estos datos.` }
+        : { tipo: "error", texto: `Calendario ${anio} guardado, pero no se pudo volver a leer. Recarga la página antes de seguir editando.` });
+    } catch {
+      setMensaje({ tipo: "error", texto: "No se pudo confirmar el guardado. Tus cambios siguen en pantalla; comprueba el calendario antes de reintentar." });
+    } finally {
+      guardadoEnCurso.current = false;
+      setGuardando(false);
     }
-    setGuardando(false);
-    await cargar(anio);
-    setMensaje({ tipo: "ok", texto: `Calendario ${anio} guardado (${filas.length} fechas). El bot de Telegram ya responde con estos datos.` });
   }
 
   const soloLectura = sinTabla;
@@ -249,7 +306,7 @@ export function CalendarioAcademicoView() {
         </div>
       </div>
 
-      {sinTabla ? (
+      {sinTabla && anio ? (
         <p className="border border-amber-300/40 bg-amber-300/10 p-3 text-sm text-amber-100">
           Falta aplicar la migración <b>079</b> (está en <code>supabase/pendientes.sql</code>). Mientras tanto ves el calendario 2027 en solo
           lectura y el bot de Telegram responde con él; para editar o subir otro año, aplica la migración.
@@ -278,6 +335,7 @@ export function CalendarioAcademicoView() {
               a === anio ? "border-emerald-300/60 bg-emerald-300/15 text-emerald-100" : "border-white/10 bg-white/8 text-slate-200 hover:border-white/30"
             }`}
             key={a}
+            disabled={bloqueado}
             onClick={() => elegirAnio(a)}
             type="button"
           >
@@ -289,6 +347,7 @@ export function CalendarioAcademicoView() {
           <span className="inline-flex items-center gap-2">
             <input
               aria-label="Año nuevo"
+              disabled={bloqueado}
               className="field w-28"
               inputMode="numeric"
               onChange={(event) => setNuevoAnio(event.target.value.replace(/\D/g, "").slice(0, 4))}
@@ -297,6 +356,7 @@ export function CalendarioAcademicoView() {
             />
             <button
               className="inline-flex items-center gap-2 border border-white/10 bg-white/8 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-white/30"
+              disabled={bloqueado}
               onClick={crearAnio}
               type="button"
             >
@@ -310,6 +370,7 @@ export function CalendarioAcademicoView() {
         <div className="flex flex-wrap items-center gap-2">
           <input
             accept="image/jpeg,image/png,image/webp"
+            disabled={bloqueado}
             className="hidden"
             onChange={(event) => {
               const archivo = event.target.files?.[0];
@@ -320,7 +381,7 @@ export function CalendarioAcademicoView() {
           />
           <button
             className="inline-flex items-center gap-2 border border-sky-300/40 bg-sky-300/10 px-3 py-2 text-sm font-semibold text-sky-100 transition hover:border-sky-300/70 disabled:opacity-50"
-            disabled={leyendo || guardando}
+            disabled={bloqueado}
             onClick={() => archivoRef.current?.click()}
             type="button"
           >
@@ -329,7 +390,7 @@ export function CalendarioAcademicoView() {
           </button>
           <button
             className="inline-flex items-center gap-2 border border-emerald-300/50 bg-emerald-300/15 px-3 py-2 text-sm font-semibold text-emerald-100 transition hover:border-emerald-300/80 disabled:opacity-50"
-            disabled={!cambios || guardando || leyendo}
+            disabled={!cambios || bloqueado}
             onClick={() => void guardar()}
             type="button"
           >
@@ -339,8 +400,8 @@ export function CalendarioAcademicoView() {
           {cambios ? (
             <button
               className="inline-flex items-center gap-2 border border-white/10 bg-white/8 px-3 py-2 text-sm font-semibold text-slate-200 transition hover:border-white/30"
-              disabled={guardando}
-              onClick={() => void cargar(anio)}
+              disabled={bloqueado}
+              onClick={() => { if (!accionesBloqueadas()) void cargar(anio); }}
               type="button"
             >
               <Undo2 className="h-4 w-4" /> Descartar cambios
@@ -376,6 +437,7 @@ export function CalendarioAcademicoView() {
                   {!soloLectura ? (
                     <button
                       className="inline-flex items-center gap-2 border border-white/10 bg-white/8 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-white/30"
+                      disabled={bloqueado}
                       onClick={() => agregar(trimestre)}
                       type="button"
                     >
@@ -397,6 +459,7 @@ export function CalendarioAcademicoView() {
                         <div className="grid gap-1">
                           <select
                             aria-label="Tipo de evento"
+                            disabled={bloqueado}
                             className="field"
                             onChange={(event) => editar(f.clave, { tipo: event.target.value as TipoEventoAcademico })}
                             value={f.tipo}
@@ -410,6 +473,7 @@ export function CalendarioAcademicoView() {
                           {f.tipo === "otro" ? (
                             <input
                               aria-label="Nombre del evento"
+                              disabled={bloqueado}
                               className="field"
                               maxLength={200}
                               onChange={(event) => editar(f.clave, { nombre: event.target.value })}
@@ -420,6 +484,7 @@ export function CalendarioAcademicoView() {
                         </div>
                         <select
                           aria-label="Modalidad"
+                          disabled={bloqueado}
                           className="field"
                           onChange={(event) => editar(f.clave, { modalidad: event.target.value as Modalidad })}
                           value={f.modalidad}
@@ -431,15 +496,17 @@ export function CalendarioAcademicoView() {
                           ))}
                         </select>
                         <CampoFecha
+                          disabled={bloqueado}
                           anioDesde={anio - 1}
                           anioHasta={anio + 1}
                           etiqueta="Desde"
                           onChange={(valor) => editar(f.clave, { desde: valor, hasta: valor > f.hasta ? valor : f.hasta })}
                           value={f.desde}
                         />
-                        <CampoFecha anioDesde={anio - 1} anioHasta={anio + 1} etiqueta="Hasta" onChange={(valor) => editar(f.clave, { hasta: valor })} value={f.hasta} />
+                        <CampoFecha disabled={bloqueado} anioDesde={anio - 1} anioHasta={anio + 1} etiqueta="Hasta" onChange={(valor) => editar(f.clave, { hasta: valor })} value={f.hasta} />
                         <button
                           aria-label="Quitar fecha"
+                          disabled={bloqueado}
                           className="inline-flex items-center justify-center border border-red-300/30 bg-red-300/10 p-2 text-red-200 transition hover:border-red-300/60"
                           onClick={() => quitar(f.clave)}
                           type="button"

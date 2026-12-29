@@ -21,12 +21,10 @@ import { enviarPruebaWhatsApp } from "./whatsapp-citas";
 import { enviarPruebaPagoWhatsApp } from "./whatsapp-pagos";
 import { enviarPredicasMes, enviarQuienPredica, pedidoDePredicas } from "./telegram-iglesia";
 import {
-  anioVigente,
   preguntaCalendarioAcademico,
   responderCalendario,
+  resolverComandoCalendario,
   textoProximos,
-  textoTrimestre,
-  type Trimestre,
 } from "@/lib/calendario-academico";
 import { cargarEventosAcademicos } from "./calendario-academico";
 import {
@@ -416,14 +414,7 @@ async function probarWhatsApp(chatId: number, argumento: string, chatNombre: str
 async function textoCalendarioComando(admin: SupabaseClient, argumento: string) {
   const hoy = fechaLocal();
   const eventos = await cargarEventosAcademicos(admin);
-  const arg = argumento.trim();
-  const numero = arg.match(/^([123])(?:\s+(20\d{2}))?$/);
-  if (numero) {
-    const anio = numero[2] ? Number(numero[2]) : anioVigente(eventos, hoy);
-    return textoTrimestre(eventos, anio, Number(numero[1]) as Trimestre, hoy);
-  }
-  const pregunta = arg ? preguntaCalendarioAcademico(arg) : null;
-  return pregunta ? responderCalendario(eventos, pregunta, hoy) : textoProximos(eventos, hoy);
+  return resolverComandoCalendario(eventos, argumento, hoy);
 }
 
 function textoAyuda() {
