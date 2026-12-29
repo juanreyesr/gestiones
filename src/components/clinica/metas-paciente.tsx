@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Download, FileHeart, History, Pencil, Plus, Target, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   actualizarMeta,
   avisarCambioMetas,
@@ -14,6 +14,7 @@ import {
   type MetaEstado,
   type MetaRow,
 } from "@/lib/clinica/metas";
+import { fetchMetasCompartibles, textoValoracion } from "@/lib/clinica/metas-compartidas";
 import { metasDeFicha } from "@/lib/clinica/plan-ia";
 import { formatoFechaCorta } from "@/lib/clinica/slots";
 import { fetchEvaluacionesDePaciente } from "@/lib/evaluaciones/evaluaciones";
@@ -103,7 +104,7 @@ export function Escala({ valor, onElegir, deshabilitado }: { valor: number | nul
 
 const inputClase = "w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-slate-500";
 
-function MetaTarjeta({ meta, pacienteId, onError }: { meta: MetaRow; pacienteId: string; onError: (e: string) => void }) {
+function MetaTarjeta({ meta, pacienteId, onError, segunPaciente }: { meta: MetaRow; pacienteId: string; onError: (e: string) => void; segunPaciente?: string }) {
   const [editando, setEditando] = useState(false);
   const [texto, setTexto] = useState({ meta: meta.meta, indicador: meta.indicador ?? "", plazo: meta.plazo ?? "" });
   const [puntuacion, setPuntuacion] = useState<number | null>(null);
@@ -180,6 +181,7 @@ function MetaTarjeta({ meta, pacienteId, onError }: { meta: MetaRow; pacienteId:
               ) : null}
               {meta.origen !== "manual" ? ` · ${meta.origen === "ia" ? "Propuesta por la IA" : "De la ficha 1.1"}` : ""}
             </p>
+            {segunPaciente ? <p className="mt-1 text-xs font-semibold text-sky-200">El paciente se puntúa {segunPaciente}</p> : null}
           </div>
           <div className="flex items-center gap-2">
             <Tendencia meta={meta} />
@@ -282,6 +284,18 @@ export function MetasPaciente({ paciente }: { paciente: PacienteRow }) {
   const [nueva, setNueva] = useState<{ meta: string; indicador: string; plazo: string } | null>(null);
   const [mensaje, setMensaje] = useState("");
   const [trabajando, setTrabajando] = useState(false);
+  const [segunPaciente, setSegunPaciente] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    // Lo que se puntuó en «Mi espacio». Si no se puede leer, las metas funcionan igual.
+    let vigente = true;
+    void fetchMetasCompartibles(pacienteId).then(
+      (r) => vigente && setSegunPaciente(Object.fromEntries(r.data.flatMap((m) => ((t) => (t ? [[m.id, t]] : []))(textoValoracion(m.valoraciones)))))
+    );
+    return () => {
+      vigente = false;
+    };
+  }, [pacienteId]);
 
   const activas = metas.filter((m) => m.estado === "activa");
   const logradas = metas.filter((m) => m.estado === "lograda").length;
@@ -348,7 +362,7 @@ export function MetasPaciente({ paciente }: { paciente: PacienteRow }) {
             .filter((m) => m.estado === "activa")
             .concat(metas.filter((m) => m.estado !== "activa"))
             .map((m) => (
-              <MetaTarjeta key={`${m.id}-${m.meta}-${m.indicador}-${m.plazo}`} meta={m} onError={setMensaje} pacienteId={pacienteId} />
+              <MetaTarjeta key={`${m.id}-${m.meta}-${m.indicador}-${m.plazo}`} meta={m} onError={setMensaje} pacienteId={pacienteId} segunPaciente={segunPaciente[m.id]} />
             ))}
 
           {nueva ? (

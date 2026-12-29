@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, Inbox, LayoutDashboard, Settings2, Users } from "lucide-react";
+import { CalendarDays, Inbox, LayoutDashboard, Library, Settings2, Users } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchPacientes } from "@/lib/clinica/pacientes";
@@ -8,6 +8,7 @@ import { contarSolicitudesPendientes } from "@/lib/clinica/solicitudes";
 import { fetchUltimasSesiones } from "@/lib/clinica/ultimas-sesiones";
 import type { PacienteRow } from "@/lib/clinica/types";
 import { AgendaView } from "./agenda-view";
+import { BibliotecaMateriales } from "./biblioteca-materiales";
 import { ClinicaDashboard } from "./clinica-dashboard";
 import { ConsentimientoEditor } from "./consentimiento-editor";
 import { DisponibilidadConfigView } from "./disponibilidad-config";
@@ -19,7 +20,7 @@ import { PacientesList } from "./pacientes-list";
 import { SolicitudesView } from "./solicitudes-view";
 import { BTN_GHOST } from "./ui";
 
-type ClinicaTab = "dashboard" | "pacientes" | "agenda" | "solicitudes" | "configuracion";
+type ClinicaTab = "dashboard" | "pacientes" | "agenda" | "solicitudes" | "biblioteca" | "configuracion";
 type Origen = "dashboard" | "pacientes" | "agenda";
 type PacientesScreen =
   | { view: "lista" }
@@ -55,6 +56,7 @@ function ClinicaTabs({
     { value: "pacientes", label: "Pacientes", icon: Users },
     { value: "agenda", label: "Agenda", icon: CalendarDays },
     { value: "solicitudes", label: "Solicitudes", icon: Inbox },
+    { value: "biblioteca", label: "Biblioteca", icon: Library },
     { value: "configuracion", label: "Configuración", icon: Settings2 },
   ];
 
@@ -232,6 +234,8 @@ export function ClinicaView() {
           pacientes={pacientes}
         />
       ) : null}
+
+      {tab === "biblioteca" ? <BibliotecaMateriales /> : null}
 
       {tab === "configuracion" ? (
         <div className="grid gap-5">

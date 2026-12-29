@@ -10,7 +10,7 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
   computadora y aprobar cada ventana de Supabase.
 
 ## Pendientes
-Ninguna por ahora.
+- `088_gestionesjj_espacio_etapa3.sql`: metas compartidas, aviso «sin anotar» y biblioteca de materiales («Mi espacio», etapa 3). Requiere la 071, la 086 y la 087 (ya aplicadas). Sin ella todo lo demás funciona y esas secciones avisan que falta.
 
 ## Aplicadas
 | Migración | Fecha | Verificación |

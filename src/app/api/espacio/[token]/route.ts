@@ -1,6 +1,7 @@
 import { after, NextResponse } from "next/server";
 import { accesoEspacio, leerEspacio } from "@/lib/server/espacio-paciente";
 import { COOKIE_ESPACIO, crearSesionEspacio } from "@/lib/server/espacio-sesion";
+import { valorarMeta } from "@/lib/server/metas-paciente";
 import { rateLimit, rateLimitResponse } from "@/lib/server/rate-limit";
 import { esUuid, guardarRegistro } from "@/lib/server/registros-paciente";
 import { avisarRiesgoEnRegistro } from "@/lib/server/telegram-avisos";
@@ -80,6 +81,10 @@ export async function POST(request: Request, { params }: Contexto) {
     if (r.error !== undefined) return responder({ error: r.error }, r.status);
     if (r.alertaNueva) after(() => avisarRiesgoEnRegistro(espacio.paciente_id));
     return responder({ ok: true, riesgo: r.riesgo });
+  }
+  if (cuerpo.accion === "meta") {
+    const r = await valorarMeta(admin, espacio, { id: cuerpo.id, fecha: cuerpo.fecha, valor: cuerpo.valor });
+    return r.error ? responder({ error: r.error }, r.status) : responder({ ok: true });
   }
   if (cuerpo.accion === "vista") {
     const { error } = await admin

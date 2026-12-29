@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { armarEspacio, type CitaEspacio, type FilaAsignacion, type FilaCompromiso, type FilaEvaluacion, type FilaRegistro } from "@/lib/espacio/vista";
 import { fechaISO } from "@/lib/espacio/registros";
+import { leerMetas } from "./metas-paciente";
 import { leerCitaPublica, tokenCita } from "./cita-publica";
 import { COOKIE_ESPACIO, sesionEspacioValida } from "./espacio-sesion";
 import { esUuid, faltaRegistros, registrosActivos, type FilaEspacio } from "./registros-paciente";
@@ -86,7 +87,7 @@ async function leerRegistros(admin: SupabaseClient, espacio: FilaEspacio) {
 /** null si algo no se pudo leer: mejor pedir que reintente que mostrar un espacio vacío. */
 export async function leerEspacio(admin: SupabaseClient, espacio: FilaEspacio) {
   const pacienteId = espacio.paciente_id;
-  const [paciente, compromisos, evaluaciones, asignaciones, cita, registros] = await Promise.all([
+  const [paciente, compromisos, evaluaciones, asignaciones, cita, registros, metas] = await Promise.all([
     admin.from("gestionesjj_pacientes").select("nombre,es_menor").eq("id", pacienteId).maybeSingle(),
     admin
       .from("gestionesjj_compromisos")
@@ -108,9 +109,10 @@ export async function leerEspacio(admin: SupabaseClient, espacio: FilaEspacio) {
       .order("created_at", { ascending: false }),
     proximaCita(admin, pacienteId).catch(() => undefined),
     leerRegistros(admin, espacio),
+    leerMetas(admin, pacienteId),
   ]);
   const fila = paciente.data as { nombre: string; es_menor: boolean | null } | null;
-  if (!fila || compromisos.error || evaluaciones.error || asignaciones.error || cita === undefined || !registros) return null;
+  if (!fila || compromisos.error || evaluaciones.error || asignaciones.error || cita === undefined || !registros || !metas) return null;
   return armarEspacio({
     nombre: fila.nombre,
     esMenor: fila.es_menor === true,
@@ -118,6 +120,7 @@ export async function leerEspacio(admin: SupabaseClient, espacio: FilaEspacio) {
     compromisos: (compromisos.data ?? []) as FilaCompromiso[],
     evaluaciones: (evaluaciones.data ?? []) as FilaEvaluacion[],
     asignaciones: (asignaciones.data ?? []) as FilaAsignacion[],
+    ...metas,
     registrosActivos: registros.activos,
     registros: registros.filas,
   });

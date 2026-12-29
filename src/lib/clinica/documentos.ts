@@ -73,6 +73,10 @@ const mapear = (r: Raw): DocumentoRow => ({
 export const faltaMigracion = (mensaje: string | undefined | null) =>
   /does not exist|schema cache|bucket not found|PGRST205|42P01/i.test(mensaje ?? "");
 
+/** Falta una tabla o una columna de una migración que aún no se aplica. */
+export const esFaltaMigracion = (error: { code?: string; message: string }) =>
+  error.code === "42703" || error.code === "PGRST204" || faltaMigracion(`${error.code} ${error.message}`);
+
 // ============================================================
 // Tipos de archivo permitidos
 // ============================================================
@@ -162,48 +166,61 @@ export async function fetchDocumentos(pacienteId: string) {
   return { data: ((data ?? []) as Raw[]).map(mapear), error: null, faltaMigracion: false };
 }
 
-export async function subirDocumento(input: {
-  pacienteId: string;
-  file: File;
-  categoria: CategoriaDocumento;
-  titulo: string;
-  nota: string;
-  fecha: string;
-  sesionId: string | null;
-}) {
+/** Sube un archivo al bucket privado, dentro de `carpeta` (sin «/» al final). */
+export async function subirArchivo(carpeta: string, original: File) {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { data: null, error: SIN_SUPABASE };
+  const invalido = validarArchivo(original);
+  if (invalido) return { data: null, error: invalido };
+  const file = tipoDocumento(original.type, original.name) === "imagen" ? await optimizarImagen(original) : original;
+  const path = `${carpeta}/${crypto.randomUUID()}-${nombreSeguro(file.name)}`;
+  const mime = mimeDe(file);
+  const { error } = await supabase.storage.from(BUCKET_PACIENTES).upload(path, file, { contentType: mime, upsert: false });
+  if (error) return { data: null, error: faltaMigracion(error.message) ? MENSAJE_FALTA_MIGRACION : `No se pudo subir «${original.name}»: ${error.message}` };
+  return { data: { archivo_path: path, archivo_nombre: original.name.slice(0, 255), mime, tamano: file.size }, error: null };
+}
+
+type DatosDocumento = { pacienteId: string; categoria: CategoriaDocumento; titulo: string; nota: string; fecha: string; sesionId: string | null };
+type Archivo = { archivo_path: string; archivo_nombre: string; mime: string | null; tamano: number | null };
+
+/** Registra en el expediente un archivo que ya está en el bucket. Si falla, no lo deja suelto. */
+async function registrarDocumento(input: DatosDocumento, archivo: Archivo) {
   const supabase = getSupabaseClient();
   if (!supabase) return { data: null as DocumentoRow | null, error: SIN_SUPABASE };
-  const invalido = validarArchivo(input.file);
-  if (invalido) return { data: null, error: invalido };
-  const file = tipoDocumento(input.file.type, input.file.name) === "imagen" ? await optimizarImagen(input.file) : input.file;
-  const path = `pacientes/${input.pacienteId}/${crypto.randomUUID()}-${nombreSeguro(file.name)}`;
-  const mime = mimeDe(file);
-  const { error: errSubida } = await supabase.storage.from(BUCKET_PACIENTES).upload(path, file, { contentType: mime, upsert: false });
-  if (errSubida) {
-    return { data: null, error: faltaMigracion(errSubida.message) ? MENSAJE_FALTA_MIGRACION : `No se pudo subir «${input.file.name}»: ${errSubida.message}` };
-  }
   const { data, error } = await supabase
     .from("gestionesjj_paciente_documentos")
     .insert({
       paciente_id: input.pacienteId,
       sesion_id: input.sesionId,
       categoria: input.categoria,
-      titulo: (input.titulo.trim() || input.file.name).slice(0, 160),
+      titulo: (input.titulo.trim() || archivo.archivo_nombre).slice(0, 160),
       nota: input.nota.trim().slice(0, 2000) || null,
       fecha: input.fecha,
-      archivo_path: path,
-      archivo_nombre: input.file.name.slice(0, 255),
-      mime,
-      tamano: file.size,
+      ...archivo,
     })
     .select(COLUMNAS)
     .single();
   if (error) {
-    // Sin registro no se deja el archivo suelto.
-    await supabase.storage.from(BUCKET_PACIENTES).remove([path]);
+    await supabase.storage.from(BUCKET_PACIENTES).remove([archivo.archivo_path]);
     return { data: null, error: faltaMigracion(`${error.code} ${error.message}`) ? MENSAJE_FALTA_MIGRACION : error.message };
   }
   return { data: mapear(data as Raw), error: null };
+}
+
+export async function subirDocumento(input: DatosDocumento & { file: File }) {
+  const subida = await subirArchivo(`pacientes/${input.pacienteId}`, input.file);
+  if (!subida.data) return { data: null as DocumentoRow | null, error: subida.error };
+  return registrarDocumento(input, subida.data);
+}
+
+/** Copia un archivo de la biblioteca al expediente: lo del paciente no depende de la biblioteca. */
+export async function copiarADocumento(input: DatosDocumento, origen: Archivo) {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { data: null as DocumentoRow | null, error: SIN_SUPABASE };
+  const path = `pacientes/${input.pacienteId}/${crypto.randomUUID()}-${nombreSeguro(origen.archivo_nombre)}`;
+  const { error } = await supabase.storage.from(BUCKET_PACIENTES).copy(origen.archivo_path, path);
+  if (error) return { data: null as DocumentoRow | null, error: `No se pudo copiar «${origen.archivo_nombre}» al expediente. Inténtalo de nuevo.` };
+  return registrarDocumento(input, { ...origen, archivo_path: path });
 }
 
 export async function actualizarDocumento(

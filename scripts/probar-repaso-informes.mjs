@@ -85,6 +85,7 @@ function cliente(informes, respuestas = [respuesta], registros = ok([])) {
         is() { return q; },
         limit() { return q; },
         in(columna, ids) {
+          if (tabla === "gestionesjj_metas") return q;
           assert.equal(tabla, "gestionesjj_evaluacion_informes");
           assert.equal(columna, "respuesta_id");
           assert.deepEqual(ids, [respuesta.id]);
@@ -96,6 +97,7 @@ function cliente(informes, respuestas = [respuesta], registros = ok([])) {
             if (tabla === "gestionesjj_evaluacion_respuestas") return ok(respuestas);
             if (tabla === "gestionesjj_evaluaciones") return ok([]);
             if (tabla === "gestionesjj_paciente_registros") return registros;
+            if (["gestionesjj_metas", "gestionesjj_meta_autoevaluaciones"].includes(tabla)) return ok([]);
             assert.equal(tabla, "gestionesjj_evaluacion_informes");
             if (yo.informes instanceof Error) throw yo.informes;
             return yo.informes;

@@ -6,6 +6,7 @@ export type TipoNotificacion =
   | "citas_recordatorio"
   | "citas_canceladas"
   | "pacientes_inactivos"
+  | "registros_sin_anotar"
   | "google_recordatorio"
   | "supervision_recordatorio"
   | "control_revision_avisos"
@@ -89,6 +90,11 @@ export const NOTIFICACIONES: { id: TipoNotificacion; etiqueta: string; porDefect
   {
     id: "pacientes_inactivos",
     etiqueta: "Pacientes que pasan a inactivos (3 meses sin sesión, 7:00 a. m.) y los que regresan al aprobarles una cita",
+    porDefecto: true,
+  },
+  {
+    id: "registros_sin_anotar",
+    etiqueta: "Pacientes que dejaron de anotar en «Mi espacio», con botón para recordárselo por WhatsApp (7:00 a. m.; solo donde lo actives en el expediente)",
     porDefecto: true,
   },
   { id: "resumen_diario", etiqueta: "Resumen diario (7:00 a. m.)", porDefecto: true },
