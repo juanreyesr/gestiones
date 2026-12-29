@@ -48,8 +48,16 @@ async function proximaCita(admin: SupabaseClient, pacienteId: string): Promise<C
     ...((pareja.data ?? []) as { id: string; inicio: string }[]).map((c) => ({ ...c, esPropia: false })),
   ].sort((a, b) => Date.parse(a.inicio) - Date.parse(b.inicio));
   const elegida = candidatas[0];
-  const cita = elegida ? await leerCitaPublica(admin, elegida.id) : null;
-  if (!elegida || !cita) return null;
+  if (!elegida) return null;
+  // En una cita ajena la hora se muestra en la zona de quien abre su espacio, no en la del titular.
+  let lector: Parameters<typeof leerCitaPublica>[2];
+  if (!elegida.esPropia) {
+    const { data, error } = await admin.from("gestionesjj_pacientes").select("pais,zona_horaria,telefono").eq("id", pacienteId).maybeSingle();
+    if (error || !data) throw new Error("zona");
+    lector = data as NonNullable<typeof lector>;
+  }
+  const cita = await leerCitaPublica(admin, elegida.id, lector);
+  if (!cita) return null;
   const token = elegida.esPropia ? tokenCita(elegida.id) : null;
   return {
     fecha: cita.fecha,

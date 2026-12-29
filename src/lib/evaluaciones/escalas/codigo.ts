@@ -75,3 +75,12 @@ export function datosEscalaGuardados(id: EscalaId, datos: unknown): EscalaRespue
   const v = validarEscala(id, datos, { permitirAutor: true });
   return v.ok ? v.datos : null;
 }
+
+type Respondiente = { respondienteNombre: string | null; respondienteRelacion: string | null };
+const normalizar = (s: string | null) =>
+  (s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+
+/** La misma persona respondió las dos veces: coinciden nombre y relación, sin importar tildes ni mayúsculas. */
+export const mismoRespondiente = (a: Respondiente, b: Respondiente) =>
+  normalizar(a.respondienteNombre) === normalizar(b.respondienteNombre) &&
+  normalizar(a.respondienteRelacion) === normalizar(b.respondienteRelacion);

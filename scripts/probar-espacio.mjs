@@ -6,6 +6,7 @@ import { codigoNuevo, normalizarUrl } from "../src/lib/clinica/espacio.ts";
 import { mensajeEspacio } from "../src/lib/clinica/mensaje-paciente.ts";
 
 import { fechaPermitida, lineasResumen, metricasSueno, resumirRegistros, textosDeRegistro, validarRegistro } from "../src/lib/espacio/registros.ts";
+import { leerCitaPublica } from "../src/lib/server/cita-publica.ts";
 import { guardarRegistro } from "../src/lib/server/registros-paciente.ts";
 
 let ok = 0;
@@ -161,4 +162,19 @@ const base = (registros) => {
   ok++;
   console.log("✔ guardar: uno por día, reintentar no duplica, corregir no borra la alerta y no toca lo de otro paciente");
 }
+{
+  const fila = {
+    id: "c1", inicio: "2027-01-15T21:00:00Z", fin: "2027-01-15T22:00:00Z", estado: "confirmada", modalidad: "virtual", contacto_nombre: null, contacto_telefono: null,
+    gestionesjj_pacientes: { nombre: "Titular Ficticio", telefono: null, pais: "GT", zona_horaria: "America/Guatemala" },
+  };
+  const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: fila, error: null }) };
+  const admin = { from: () => q };
+  const titular = await leerCitaPublica(admin, "c1");
+  const pareja = await leerCitaPublica(admin, "c1", { pais: "ES", zona_horaria: "Europe/Madrid", telefono: null });
+  caso("la pareja que asiste a una cita ajena ve la hora de su propia zona", () => {
+    assert.match(titular.hora, /^3:00/); assert.equal(titular.aclaracion, "");
+    assert.match(pareja.hora, /^10:00/); assert.match(pareja.aclaracion, /en Guatemala serán las 3:00/);
+  });
+}
+
 console.log(`\n${ok} pruebas correctas.`);

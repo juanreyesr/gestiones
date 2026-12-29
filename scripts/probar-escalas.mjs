@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { ANSIEDAD_ECR, calificarEscala, cambioEscala, EVITACION_ECR, INVERSOS_ECR, percentilPswq11, SUBESCALAS_FMPS } from "../src/lib/evaluaciones/escalas/calificacion.ts";
 import { ESCALA_IDS, ESCALAS, itemVisible, opcionesDeItem } from "../src/lib/evaluaciones/escalas/catalogo.ts";
-import { avanceEscala, datosEscalaGuardados, faltantesEscala, limpiarBorradorEscala, validarEscala } from "../src/lib/evaluaciones/escalas/codigo.ts";
+import { avanceEscala, datosEscalaGuardados, faltantesEscala, limpiarBorradorEscala, mismoRespondiente, validarEscala } from "../src/lib/evaluaciones/escalas/codigo.ts";
 import { informeEscalaHtml } from "../src/lib/evaluaciones/escalas/informe-html.ts";
 import { informePacienteEscala, opcionesPorDefectoEscala, tieneInformePaciente } from "../src/lib/evaluaciones/escalas/informe-paciente.ts";
 import { pruebasDePropuesta } from "../src/lib/evaluaciones/escalas/propuestas.ts";
@@ -199,6 +199,13 @@ caso("Propuestas de la IA: reconoce las que ya se han sugerido y ofrece alternat
   const c = pruebasDePropuesta("C-SSRS")[0]; assert.equal(c.enviar, false); assert.equal(c.aplicar, true);
   for (const i of INSTRUMENTOS.filter((x) => x.id !== "ficha")) assert.ok(ids(i.nombre).includes(i.id), `por su nombre: ${i.id} (${i.nombre})`);
   for (const i of ["mcea", "eapi"]) assert.ok(instrumentoPorId(i));
+});
+
+caso("La evolución de un cuidador solo compara a la misma persona", () => {
+  const q = (respondienteNombre, respondienteRelacion) => ({ respondienteNombre, respondienteRelacion });
+  assert.equal(mismoRespondiente(q("María  López ", "Docente"), q("maria lopez", "Docente")), true);
+  assert.equal(mismoRespondiente(q("Eva Ruiz", "Docente"), q("Ana Paz", "Docente")), false);
+  assert.equal(mismoRespondiente(q("Eva Ruiz", "Docente"), q("Eva Ruiz", "Madre")), false);
 });
 
 caso("La página pública no importa la calificación", () => {
