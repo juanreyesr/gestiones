@@ -5,6 +5,8 @@
  * sola serie. Cada dato indica su escala, su fecha y su tendencia, para que
  * se pueda verificar. Solo panel del psicólogo.
  */
+import { calificarEscala } from "./escalas/calificacion";
+import { datosEscalaGuardados } from "./escalas/codigo";
 import { INS } from "./mcea/contenido";
 import { datosMceaGuardados } from "./mcea/codigo";
 import { A as respuestaMcea, scoreAll } from "./mcea/motor";
@@ -116,7 +118,7 @@ export function perfilIntegrado(respuestas: EvaluacionRespuestaRow[]): PerfilInt
   const orientacion: PerfilIntegrado["orientacion"] = [];
   const vistos = new Set<string>();
   for (const h of [...hitos].reverse()) {
-    if (vistos.has(h.tipo)) continue;
+    if (h.tipo === "escala" || vistos.has(h.tipo)) continue;
     vistos.add(h.tipo);
     orientacion.push({ titulo: h.titulo, detalle: h.detalle, fecha: h.fecha });
   }
@@ -124,9 +126,16 @@ export function perfilIntegrado(respuestas: EvaluacionRespuestaRow[]): PerfilInt
   // Riesgo: la última respuesta que incluye una pregunta de seguridad.
   let riesgo: PerfilIntegrado["riesgo"] = null;
   const conSeguridad = [...respuestas]
-    .filter((r) => r.instrumento === "eapi" || r.instrumento === "mcea")
+    .filter((r) => r.instrumento === "eapi" || r.instrumento === "mcea" || r.instrumento === "c-ssrs")
     .sort((a, b) => (fechaDe(b) + b.createdAt).localeCompare(fechaDe(a) + a.createdAt));
   for (const r of conSeguridad) {
+    if (r.instrumento === "c-ssrs") {
+      const d = datosEscalaGuardados("c-ssrs", r.datos);
+      if (!d) continue;
+      const alertas = calificarEscala(d).alertas;
+      riesgo = alertas.length ? { fecha: fechaDe(r), texto: alertas[0] } : null;
+      break;
+    }
     if (r.instrumento === "mcea") {
       const d = datosMceaGuardados(r.datos);
       if (!d) continue;

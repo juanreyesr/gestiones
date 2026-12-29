@@ -770,7 +770,8 @@ caso("B.4 Integración: «Llenada por el terapeuta» en la lista, el informe y e
   assert.match(comp, /agregarTareaASesionReciente\(paciente\.id, tareaDeFicha\(id\)\)/);
   assert.doesNotMatch(comp, /telegram|avisarEvaluacion/i, "llenarla no avisa por Telegram");
   const datos = leer("../src/lib/evaluaciones/evaluaciones.ts");
-  assert.match(datos, /instrumento: "ficha",[\s\S]*origen: "codigo"/);
+  assert.match(datos, /guardarFichaTerapeuta =[^;]*guardarRespuestaTerapeuta\(pacienteId, "ficha", datos/);
+  assert.match(datos, /function guardarRespuestaTerapeuta[\s\S]*?\.insert\(\{[\s\S]*?instrumento,[\s\S]*?origen: "codigo"/);
   assert.match(datos, /borrador \? \{ borrador, borrador_at/);
   assert.match(datos, /borrador: Record<string, unknown> \| null = null/, "asignarEvaluacion sigue siendo compatible: el borrador es opcional");
   assert.match(leer("../src/components/clinica/paciente-expediente.tsx"), /<IntervencionGuiada citaInicial=\{sesiones\.length === 0\} motivoCita=\{motivoUltimaCita\} paciente=\{paciente\} \/>/);

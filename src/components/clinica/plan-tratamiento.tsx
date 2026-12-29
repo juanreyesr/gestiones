@@ -1,10 +1,12 @@
 "use client";
 
-import { Ban, Check, ChevronDown, ChevronUp, ClipboardCheck, RotateCcw } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Ban, Check, ChevronDown, ChevronUp, ClipboardCheck, ClipboardPen, RotateCcw, Send } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { actualizarPropuestasSesion } from "@/lib/clinica/sesiones";
 import { formatoFechaCorta } from "@/lib/clinica/slots";
 import type { PropuestaClinica, SesionRow } from "@/lib/clinica/types";
+import { pruebasDePropuesta, type PruebaDisponible } from "@/lib/evaluaciones/escalas/propuestas";
+import { abrirSeccion, EVENTO_USAR_INSTRUMENTO, type UsarInstrumento } from "./seccion-plegable";
 import { SectionCard } from "./ui";
 
 type Estado = NonNullable<PropuestaClinica["estado"]>;
@@ -30,6 +32,11 @@ export function PlanTratamiento({ onCambio, sesiones }: { onCambio: () => void; 
   const [guardando, setGuardando] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [verCerradas, setVerCerradas] = useState(false);
+  // Las sesiones vigentes al terminar una aplicación (pueden haber cambiado mientras se llenaba).
+  const vigentes = useRef(sesiones);
+  useEffect(() => {
+    vigentes.current = sesiones;
+  }, [sesiones]);
 
   const items = useMemo<ItemPlan[]>(
     () =>
@@ -61,7 +68,7 @@ export function PlanTratamiento({ onCambio, sesiones }: { onCambio: () => void; 
   const descartadas = items.filter((item) => item.estadoActual === "descartada");
 
   const cambiarEstado = async (item: ItemPlan, estado: Estado) => {
-    const sesion = sesiones.find((s) => s.id === item.sesionId);
+    const sesion = vigentes.current.find((s) => s.id === item.sesionId);
     if (!sesion) return;
     const clave = `${item.sesionId}-${item.indice}`;
     setGuardando(clave);
@@ -80,7 +87,24 @@ export function PlanTratamiento({ onCambio, sesiones }: { onCambio: () => void; 
     onCambio();
   };
 
+  /** Lleva la prueba sugerida a «Evaluaciones»: preparar el enlace o llenarla aquí mismo. */
+  const usar = (item: ItemPlan, prueba: PruebaDisponible, accion: UsarInstrumento["accion"], unica: boolean) => {
+    abrirSeccion("evaluaciones");
+    window.dispatchEvent(
+      new CustomEvent<UsarInstrumento>(EVENTO_USAR_INSTRUMENTO, {
+        detail: {
+          instrumento: prueba.instrumento,
+          accion,
+          opciones: prueba.opciones,
+          // Si la sugerencia nombra varias pruebas, el terapeuta decide cuándo darla por aplicada.
+          alGuardar: unica ? () => void cambiarEstado(item, "aplicada") : undefined,
+        },
+      })
+    );
+  };
+
   const fila = (item: ItemPlan) => {
+    const pruebas = item.tipo === "evaluacion" && item.estadoActual === "pendiente" ? pruebasDePropuesta(item.nombre) : [];
     const clave = `${item.sesionId}-${item.indice}`;
     const ocupado = guardando === clave;
     return (
@@ -102,6 +126,38 @@ export function PlanTratamiento({ onCambio, sesiones }: { onCambio: () => void; 
               : ""}
           </p>
         </div>
+        {pruebas.length ? (
+          <div className="grid gap-1.5" data-testid="pruebas-propuesta">
+            {pruebas.map((p) => (
+              <div className="grid gap-1" key={p.sigla}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-slate-200">{p.sigla}</span>
+                  {p.enviar ? (
+                    <button
+                      className="inline-flex items-center gap-1.5 border border-sky-300/50 bg-sky-300/10 px-2.5 py-1 text-xs font-semibold text-sky-200 transition hover:bg-sky-300/20"
+                      onClick={() => usar(item, p, "enviar", pruebas.length === 1)}
+                      type="button"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      Enviar por enlace
+                    </button>
+                  ) : null}
+                  {p.aplicar ? (
+                    <button
+                      className="inline-flex items-center gap-1.5 border border-sky-300/50 bg-sky-300/10 px-2.5 py-1 text-xs font-semibold text-sky-200 transition hover:bg-sky-300/20"
+                      onClick={() => usar(item, p, "aplicar", pruebas.length === 1)}
+                      type="button"
+                    >
+                      <ClipboardPen className="h-3.5 w-3.5" />
+                      Aplicarla yo
+                    </button>
+                  ) : null}
+                </div>
+                {p.aviso ? <p className="text-[11px] leading-4 text-slate-500">{p.aviso}</p> : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           {item.estadoActual === "pendiente" ? (
             <>

@@ -12,7 +12,7 @@ import { fetchEvaluacionesDePaciente } from "@/lib/evaluaciones/evaluaciones";
 import { ETAPAS_FICHAS } from "@/lib/evaluaciones/fichas/catalogo";
 import { IconoWhatsApp } from "./boton-whatsapp-paciente";
 import { useMetas } from "./use-metas";
-import { abrirSeccion, EVENTO_ACCION_FICHA, type AccionFicha } from "./seccion-plegable";
+import { abrirSeccion, EVENTO_ACCION_FICHA, type AccionFicha, EVENTO_USAR_INSTRUMENTO, type UsarInstrumento } from "./seccion-plegable";
 import { BTN_ACCENT, BTN_GHOST, SectionCard } from "./ui";
 
 const ESTADO_META: Record<PlanIA["metas"][number]["estado"], { label: string; clase: string }> = {
@@ -104,7 +104,10 @@ export function PlanIAPaciente({
     setTimeout(() => window.dispatchEvent(new CustomEvent<AccionFicha>(EVENTO_ACCION_FICHA, { detail: { ficha, accion } })), 80);
   };
 
-  const irAEvaluaciones = () => abrirSeccion("evaluaciones");
+  const irAEvaluaciones = (instrumento: string) => {
+    abrirSeccion("evaluaciones");
+    window.dispatchEvent(new CustomEvent<UsarInstrumento>(EVENTO_USAR_INSTRUMENTO, { detail: { instrumento, accion: "enviar" } }));
+  };
 
   const agregarTareas = async () => {
     if (!plan) return;
@@ -232,8 +235,8 @@ export function PlanIAPaciente({
                           </button>
                         </>
                       ) : (
-                        <button className={BTN_GHOST} onClick={irAEvaluaciones} type="button">
-                          <ClipboardCheck className="h-4 w-4" /> Ir a asignar
+                        <button className={BTN_GHOST} onClick={() => irAEvaluaciones(r.id)} type="button">
+                          <ClipboardCheck className="h-4 w-4" /> Enviar o aplicar
                         </button>
                       )}
                     </div>

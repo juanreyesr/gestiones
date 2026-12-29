@@ -11,9 +11,12 @@
  *     src/components/evaluaciones/formularios.tsx.
  *  6. Informe (profesional + InformePacientePanel) y, si hace falta, opciones al asignar, en
  *     src/components/clinica/registro-informes.tsx.
+ *  Una escala publicada de opciones cerradas NO necesita esos pasos: basta escalas/ (ver escalas/catalogo.ts).
  *  7. Un script de pruebas en scripts/ (ejemplo completo: jjr, scripts/probar-jjr.mjs).
  */
-export type InstrumentoId = "b-breve" | "eapi" | "riasec" | "valores" | "temperamentos" | "jjr84" | "jjr176" | "mcea" | "ficha";
+import { LISTA_ESCALAS, type EscalaId } from "./escalas/catalogo";
+
+export type InstrumentoId = EscalaId | "b-breve" | "eapi" | "riasec" | "valores" | "temperamentos" | "jjr84" | "jjr176" | "mcea" | "ficha";
 
 export type Instrumento = {
   id: InstrumentoId;
@@ -29,6 +32,8 @@ export type Instrumento = {
   informePaciente?: boolean;
   /** Edad mínima propuesta (se avisa al asignar si el paciente es menor). */
   edadMinima?: number;
+  /** Entrevista: la aplica el terapeuta en el panel; no se envía por enlace. */
+  soloTerapeuta?: boolean;
 };
 
 export const INSTRUMENTOS: readonly Instrumento[] = [
@@ -122,6 +127,20 @@ export const INSTRUMENTOS: readonly Instrumento[] = [
     respuestasPorDefecto: 1,
     tituloPublico: "Ficha de trabajo · JJR",
   },
+  // Escalas publicadas (Rosenberg, Frost, ECR-S, PSWQ-11…): se declaran una vez en escalas/catalogo.ts.
+  ...LISTA_ESCALAS.map(
+    (e): Instrumento => ({
+      id: e.id,
+      nombre: e.nombre,
+      descripcion: `${e.mide}. ${e.items.length} preguntas, ${e.minutos}.${e.soloTerapeuta ? " Entrevista: la aplica el terapeuta." : ""}`,
+      responde: e.responde,
+      respuestasPorDefecto: 1,
+      tituloPublico: e.tituloPublico,
+      informePaciente: e.responde === "paciente" && !e.soloTerapeuta,
+      ...(e.edadMinima ? { edadMinima: e.edadMinima } : {}),
+      ...(e.soloTerapeuta ? { soloTerapeuta: true } : {}),
+    })
+  ),
 ];
 
 export const instrumentoPorId = (id: string) => INSTRUMENTOS.find((i) => i.id === id) ?? null;

@@ -7,6 +7,8 @@
 import { validarBBreve, limpiarBorradorBBreve } from "./b-breve/codigo";
 import { B_BREVE_RELACIONES } from "./b-breve/contenido";
 import { limpiarBorradorEapi, modulosDeOpciones, validarEapi } from "./eapi/codigo";
+import { ESCALA_IDS, ESCALAS, type EscalaId } from "./escalas/catalogo";
+import { limpiarBorradorEscala, validarEscala } from "./escalas/codigo";
 import { fichaDeOpciones, limpiarBorradorFicha, validarFicha } from "./fichas/codigo";
 import { riesgoFicha } from "./fichas/riesgo";
 import { formaDeOpciones, limpiarBorradorJjr, validarJjr } from "./jjr/codigo";
@@ -36,7 +38,21 @@ type DefinicionServidor = {
 const delPaciente = (v: { ok: true; datos: object } | { ok: false; error: string }, alertaSeguridad = 0): RespuestaValidada =>
   v.ok ? { ok: true, datos: { ...v.datos }, nombre: "", relacion: "Paciente", alertaSeguridad } : v;
 
+/** Escalas publicadas (escalas/). Las de cuidadores piden nombre y relación; la entrevista no se responde por enlace. */
+const escala = (id: EscalaId): DefinicionServidor => ({
+  limpiarBorrador: (datos) => limpiarBorradorEscala(id, datos),
+  validar: (cuerpo) => {
+    if (ESCALAS[id].soloTerapeuta) return { ok: false, error: "Esta escala la aplica el psicólogo en sesión." };
+    const v = validarEscala(id, cuerpo);
+    if (!v.ok || ESCALAS[id].responde === "paciente") return delPaciente(v);
+    if (!v.datos.nombre) return { ok: false, error: "Escriba el nombre de quien responde." };
+    if (!v.datos.relacion) return { ok: false, error: "Seleccione su relación con el niño, niña o adolescente." };
+    return { ok: true, datos: { ...v.datos }, nombre: v.datos.nombre, relacion: v.datos.relacion, alertaSeguridad: 0 };
+  },
+});
+
 export const REGISTRO_SERVIDOR: Record<string, DefinicionServidor> = {
+  ...Object.fromEntries(ESCALA_IDS.map((id) => [id, escala(id)])),
   "b-breve": {
     limpiarBorrador: limpiarBorradorBBreve,
     validar: (cuerpo) => {
