@@ -104,6 +104,7 @@ caso("resumen: 7 días frente a los 7 anteriores y sin comparar con pocos datos"
   assert.match(lineasResumen(resumirRegistros([...semana, ...previa], "2027-03-10"))[0], /^Ánimo 4\/10 \(semana anterior 7\) · ansiedad 5\/10 \(semana anterior 5\) · 3 de 7 días$/);
   assert.match(lineasResumen(resumirRegistros([...semana, previa[0]], "2027-03-10"))[0], /^Ánimo 4\/10 · /);
   assert.equal(resumirRegistros(previa, "2027-03-10"), null);
+  assert.match(lineasResumen(resumirRegistros([...semana, dia("2027-03-11", 10)], "2027-03-10"))[0], /^Ánimo 4\/10 · .* · 3 de 7 días$/);
 });
 caso("al paciente solo le llegan sus registros activos y nunca las alertas", () => {
   const registros = [
@@ -118,9 +119,12 @@ caso("al paciente solo le llegan sus registros activos y nunca las alertas", () 
 // Base mínima en memoria con la unicidad real de la migración 087.
 const base = (registros) => {
   const filas = [];
+  let reloj = 0;
+  const ganchos = {};
   const admin = { from: (tabla) => {
     const filtros = [];
     let cambio = null;
+    const aplicar = () => { const l = lista(); if (cambio) l.forEach((r) => Object.assign(r, cambio, { updated_at: ++reloj })); return l; };
     const lista = () => (tabla.endsWith("espacios") ? [{ id: "esp", registros }] : filas).filter((r) => filtros.every(([k, v]) => r[k] === v));
     const q = {
       select: () => q,
@@ -128,21 +132,25 @@ const base = (registros) => {
       update: (c) => ((cambio = c), q),
       insert: async (r) => {
         if (filas.some((f) => f.id === r.id || (r.tipo !== "pensamiento" && f.paciente_id === r.paciente_id && f.tipo === r.tipo && f.fecha === r.fecha))) return { error: { code: "23505" } };
-        filas.push({ atendido_at: null, ...r });
+        filas.push({ atendido_at: null, updated_at: ++reloj, ...r });
         return { error: null };
       },
-      maybeSingle: async () => ({ data: lista()[0] ?? null, error: null }),
-      then: (ok) => (lista().forEach((r) => Object.assign(r, cambio)), ok({ error: null })),
+      maybeSingle: async () => {
+        const data = lista()[0] ? { ...lista()[0] } : null;
+        if (!tabla.endsWith("espacios")) { const g = ganchos.trasLeer; ganchos.trasLeer = null; await g?.(); }
+        return { data, error: null };
+      },
+      then: (ok) => ok({ data: aplicar(), error: null }),
     };
     return q;
   } };
-  return { admin, filas };
+  return { admin, filas, ganchos };
 };
 {
   const esp = { id: "esp", paciente_id: "p1", created_by: "d", codigo: "1", activo: true };
   const fecha = new Date().toISOString().slice(0, 10);
   const uid = (n) => `00000000-0000-4000-8000-00000000000${n}`;
-  const { admin, filas } = base(["animo", "pensamiento"]);
+  const { admin, filas, ganchos } = base(["animo", "pensamiento"]);
   const animo = (nota, id = 1) => guardarRegistro(admin, esp, { id: uid(id), tipo: "animo", fecha, datos: { animo: 2, ansiedad: 8, nota } });
   assert.deepEqual(await animo("Hoy quiero morirme"), { riesgo: true, alertaNueva: true });
   filas[0].atendido_at = "x";
@@ -153,6 +161,11 @@ const base = (registros) => {
   assert.equal(filas[0].atendido_at, "x");
   assert.equal((await animo("Pienso en suicidarme", 3)).alertaNueva, true);
   assert.equal(filas[0].atendido_at, null);
+  // Dos pestañas a la vez: la que no trae riesgo leyó antes, pero no borra la alerta de la otra.
+  ganchos.trasLeer = () => animo("No quiero vivir", 7);
+  await animo("Todo bien", 8);
+  assert.equal(filas[0].datos.nota, "Todo bien");
+  assert.equal(filas[0].alertas.length, 3);
   const pens = (id, e = esp) => guardarRegistro(admin, e, { id: uid(id), tipo: "pensamiento", fecha, datos: { situacion: "s", pensamiento: "p", emocion: "e", intensidad: 5 } });
   await pens(4); await pens(4); await pens(5);
   assert.equal(filas.length, 3);

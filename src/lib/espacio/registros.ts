@@ -145,11 +145,12 @@ export type ResumenRegistros = {
 /** Con menos días por semana, un promedio dice poco: no se compara. */
 export const MIN_DIAS_COMPARAR = 3;
 
-/** Los últimos 7 días frente a los 7 anteriores. Describe; no interpreta ni pone puntos de corte. */
+/** Los últimos 7 días frente a los 7 anteriores. Describe; no interpreta ni pone puntos de corte.
+ * Quien vive en una zona adelantada puede anotar ya «mañana»: ese día entra cuando llega aquí. */
 export function resumirRegistros(registros: Registro[], hoy: string): ResumenRegistros | null {
   const desde = sumarDias(hoy, -6);
   const previo = sumarDias(hoy, -13);
-  const ahora = registros.filter((r) => r.fecha >= desde);
+  const ahora = registros.filter((r) => r.fecha >= desde && r.fecha <= hoy);
   const antes = registros.filter((r) => r.fecha >= previo && r.fecha < desde);
   if (!ahora.length) return null;
   const media = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;

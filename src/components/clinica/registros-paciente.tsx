@@ -192,12 +192,12 @@ export function RegistrosPaciente({ pacienteId }: { pacienteId: string }) {
   const resumen = useMemo(() => resumirRegistros(registros, hoy), [hoy, registros]);
   if (!registros.length && !error) return null;
 
-  const atender = async (id: string) => {
+  const atender = async (r: RegistroRow) => {
     setOcupado(true);
-    const { error: e } = await marcarRegistroAtendido(id);
+    const { error: e } = await marcarRegistroAtendido(r);
     setOcupado(false);
+    await cargar();
     if (e) setError(e);
-    else await cargar();
   };
   const hay = (dias: Dia[]) => dias.some((d) => d.valores);
   const filas = [...animo.map((d) => ({ ...d, que: "Ánimo" })), ...sueno.map((d) => ({ ...d, que: "Sueño" }))].filter((d) => d.valores).sort((a, b) => b.fecha.localeCompare(a.fecha));
@@ -211,13 +211,14 @@ export function RegistrosPaciente({ pacienteId }: { pacienteId: string }) {
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
             Posible señal de riesgo en lo que escribió en «Mi espacio». Detección por palabras: lee el texto y valora.
           </p>
+          {error ? <p className="font-semibold">{error}</p> : null}
           {alertas.map((r) => (
             <div className="flex flex-wrap items-start justify-between gap-2 border-t border-red-400/30 pt-2" key={r.id}>
               <span className="min-w-0 flex-1 break-words">
                 <span className="block text-xs opacity-80">{formatoFechaCorta(r.fecha)} · «{r.alertas.join("» · «")}»</span>
                 <span className="whitespace-pre-wrap">{textoDe(r) || "El paciente cambió el texto después."}</span>
               </span>
-              <button className={MINI} disabled={ocupado} onClick={() => void atender(r.id)} type="button">Marcar como atendida</button>
+              <button className={MINI} disabled={ocupado} onClick={() => void atender(r)} type="button">Marcar como atendida</button>
             </div>
           ))}
           <button className="w-fit text-xs font-semibold underline" onClick={() => abrirSeccion("registros")} type="button">Ver sus registros</button>
@@ -225,7 +226,7 @@ export function RegistrosPaciente({ pacienteId }: { pacienteId: string }) {
       ) : null}
       <SectionCard plegable={{ id: "registros", resumen: alertas.length ? "señal de riesgo sin atender" : (resumen && lineasResumen(resumen)[0]) || "sin anotaciones en 7 días" }} title="Registros del paciente">
         <div className="grid gap-5" data-testid="registros-paciente">
-          {error ? (
+          {error && !alertas.length ? (
             <p className="flex flex-wrap items-center gap-3 text-sm text-red-200" role="alert">
               {error}
               <button className="font-semibold underline" onClick={() => void cargar()} type="button">Reintentar</button>

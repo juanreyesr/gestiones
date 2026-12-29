@@ -54,22 +54,29 @@ export async function guardarRegistro(
   if (!error) return { riesgo, alertaNueva: riesgo };
   if (error.code !== "23505") return NO_GUARDADO;
 
-  // Ya existía: se corrige. Siempre dentro del paciente del enlace.
-  const consulta = tabla().select("id,alertas").eq("paciente_id", espacio.paciente_id).eq("tipo", tipo);
-  const previo = await (tipo === "pensamiento" ? consulta.eq("id", id) : consulta.eq("fecha", fecha)).maybeSingle();
-  if (previo.error) return NO_GUARDADO;
-  const fila = previo.data as { id: string; alertas: string[] | null } | null;
-  if (!fila) return NO_VALIDO;
-  const anteriores = fila.alertas ?? [];
-  const alertaNueva = alertas.some((a) => !anteriores.includes(a));
-  const { error: e } = await tabla()
-    .update({
-      fecha,
-      datos: v.registro.datos,
-      alertas: [...new Set([...anteriores, ...alertas])],
-      ...(alertaNueva ? { atendido_at: null } : {}),
-    })
-    .eq("id", fila.id)
-    .eq("paciente_id", espacio.paciente_id);
-  return e ? NO_GUARDADO : { riesgo, alertaNueva };
+  // Ya existía: se corrige. Siempre dentro del paciente del enlace. Solo se escribe sobre la
+  // versión leída (updated_at): si otra pestaña guardó en medio, se vuelve a leer para no pisar su alerta.
+  for (let intento = 0; intento < 4; intento++) {
+    const consulta = tabla().select("id,alertas,updated_at").eq("paciente_id", espacio.paciente_id).eq("tipo", tipo);
+    const previo = await (tipo === "pensamiento" ? consulta.eq("id", id) : consulta.eq("fecha", fecha)).maybeSingle();
+    if (previo.error) return NO_GUARDADO;
+    const fila = previo.data as { id: string; alertas: string[] | null; updated_at: string } | null;
+    if (!fila) return NO_VALIDO;
+    const anteriores = fila.alertas ?? [];
+    const alertaNueva = alertas.some((a) => !anteriores.includes(a));
+    const { data, error: e } = await tabla()
+      .update({
+        fecha,
+        datos: v.registro.datos,
+        alertas: [...new Set([...anteriores, ...alertas])],
+        ...(alertaNueva ? { atendido_at: null } : {}),
+      })
+      .eq("id", fila.id)
+      .eq("paciente_id", espacio.paciente_id)
+      .eq("updated_at", fila.updated_at)
+      .select("id");
+    if (e) return NO_GUARDADO;
+    if (data?.length) return { riesgo, alertaNueva };
+  }
+  return NO_GUARDADO;
 }
