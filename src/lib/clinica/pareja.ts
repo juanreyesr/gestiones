@@ -68,16 +68,38 @@ export async function leerParejasDeSolicitudes(client: SupabaseClient, ids: stri
 
 export type PacienteIdentidad = PacienteComparable & { estado: string };
 
-/** Solo se cargan los campos necesarios para elegir identidad; un fallo o un
- * límite de filas no demuestra que falten expedientes. */
-export async function leerIdentidadesPareja(client: SupabaseClient): Promise<PacienteIdentidad[] | null> {
+/** Solo campos de identidad. Orden estable y conteo exacto por página: ni un
+ * límite de respuesta ni un error de lectura se confunden con expedientes ausentes. */
+export async function leerIdentidadesPaginadas<T extends PacienteComparable>(
+  client: SupabaseClient, columnas: "id,nombre,telefono,email,pais" | "id,nombre,telefono,email,pais,estado",
+): Promise<T[] | null> {
+  const tamaño = 500;
+  const filas: T[] = [];
+  const ids = new Set<string>();
+  let total: number | null = null;
   try {
-    const { data, count, error } = await client.from("gestionesjj_pacientes")
-      .select("id,nombre,telefono,email,pais,estado", { count: "exact" }).order("nombre");
-    return !error && Array.isArray(data) && count === data.length ? data as PacienteIdentidad[] : null;
+    do {
+      const { data, count, error } = await client.from("gestionesjj_pacientes")
+        .select(columnas, { count: "exact" }).order("id").range(filas.length, filas.length + tamaño - 1);
+      if (error || !Array.isArray(data) || count === null || !Number.isSafeInteger(count) || count < 0 ||
+          (total !== null && count !== total)) return null;
+      total = count;
+      if (data.length > tamaño || filas.length + data.length > total || (!data.length && filas.length < total)) return null;
+      for (const fila of data as unknown as T[]) {
+        if (!fila || typeof fila.id !== "string" || !fila.id || ids.has(fila.id)) return null;
+        filas.push(fila);
+        ids.add(fila.id);
+      }
+    } while (filas.length < total);
+    return filas;
   } catch {
     return null;
   }
+}
+
+export async function leerIdentidadesPareja(client: SupabaseClient): Promise<PacienteIdentidad[] | null> {
+  const filas = await leerIdentidadesPaginadas<PacienteIdentidad>(client, "id,nombre,telefono,email,pais,estado");
+  return filas?.sort((a, b) => a.nombre.localeCompare(b.nombre, "es")) ?? null;
 }
 
 /** En pareja el teléfono o correo pueden pertenecer a la otra persona.
