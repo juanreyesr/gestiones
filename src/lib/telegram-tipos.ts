@@ -53,7 +53,7 @@ export const NOTIFICACIONES: { id: TipoNotificacion; etiqueta: string; porDefect
   { id: "encuestas_respuestas", etiqueta: "Respuestas de encuestas", porDefecto: false },
   {
     id: "evaluaciones_respuestas",
-    etiqueta: "Evaluaciones respondidas por pacientes (con alerta si marcan la pregunta de seguridad)",
+    etiqueta: "Evaluaciones respondidas por pacientes (con alerta si marcan la pregunta de seguridad o escriben algo de riesgo en «Mi espacio»)",
     porDefecto: true,
   },
   { id: "cumpleanos_pacientes", etiqueta: "Cumpleaños de pacientes, con botón para felicitarlos por WhatsApp (7:00 a. m.)", porDefecto: true },

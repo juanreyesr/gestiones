@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { BUCKET_PACIENTES } from "@/lib/clinica/documentos";
-import { accesoEspacio, esUuid } from "@/lib/server/espacio-paciente";
+import { accesoEspacio } from "@/lib/server/espacio-paciente";
 import { rateLimit, rateLimitResponse } from "@/lib/server/rate-limit";
+import { esUuid } from "@/lib/server/registros-paciente";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -3,6 +3,7 @@
  * por campo para que nunca salgan notas, puntuaciones ni nada no compartido.
  */
 import { instrumentoPorId } from "@/lib/evaluaciones/instrumentos";
+import { esTipoRegistro, validarRegistro, type Registro, type TipoRegistro } from "./registros";
 
 export type TareaEspacio = { id: string; texto: string; hecha: boolean };
 export type EvaluacionEspacio = { token: string; titulo: string; para: string | null; empezada: boolean };
@@ -23,8 +24,11 @@ export type Espacio = {
   tareas: TareaEspacio[];
   evaluaciones: EvaluacionEspacio[];
   asignaciones: AsignacionEspacio[];
+  /** Los que activó el terapeuta y lo que el propio paciente anotó hace poco (sin las alertas). */
+  registros: { activos: TipoRegistro[]; recientes: Registro[] };
 };
 
+export type FilaRegistro = { id: string; tipo: string; fecha: string; datos: unknown };
 export type FilaCompromiso = {
   id: string;
   descripcion: string;
@@ -65,7 +69,10 @@ export function armarEspacio(datos: {
   compromisos: FilaCompromiso[];
   evaluaciones: FilaEvaluacion[];
   asignaciones: FilaAsignacion[];
+  registrosActivos?: string[];
+  registros?: FilaRegistro[];
 }): Espacio {
+  const activos = (datos.registrosActivos ?? []).filter(esTipoRegistro);
   return {
     nombre: datos.nombre.trim().split(/\s+/)[0] ?? "",
     cita: datos.cita,
@@ -92,5 +99,14 @@ export function armarEspacio(datos: {
         vista: Boolean(a.visto_at),
         completada: Boolean(a.completado_at),
       })),
+    registros: {
+      activos,
+      recientes: (datos.registros ?? []).flatMap((r) => {
+        if (!esTipoRegistro(r.tipo) || !activos.includes(r.tipo)) return [];
+        // Validar otra vez deja solo los campos conocidos.
+        const v = validarRegistro(r.tipo, r.datos);
+        return v.registro ? [{ id: r.id, fecha: r.fecha, ...v.registro }] : [];
+      }),
+    },
   };
 }

@@ -1,7 +1,9 @@
-import { NextResponse } from "next/server";
-import { accesoEspacio, esUuid, leerEspacio } from "@/lib/server/espacio-paciente";
+import { after, NextResponse } from "next/server";
+import { accesoEspacio, leerEspacio } from "@/lib/server/espacio-paciente";
 import { COOKIE_ESPACIO, crearSesionEspacio } from "@/lib/server/espacio-sesion";
 import { rateLimit, rateLimitResponse } from "@/lib/server/rate-limit";
+import { esUuid, guardarRegistro } from "@/lib/server/registros-paciente";
+import { avisarRiesgoEnRegistro } from "@/lib/server/telegram-avisos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,11 +22,11 @@ export async function GET(request: Request, { params }: Contexto) {
   if (!rateLimit(request, { key: "espacio-leer", limit: 60, windowMs: 60_000 })) return rateLimitResponse();
   const acceso = await accesoEspacio((await params).token);
   if (acceso.estado !== "ok") return responder({ estado: acceso.estado });
-  const espacio = await leerEspacio(acceso.admin, acceso.espacio.paciente_id);
+  const espacio = await leerEspacio(acceso.admin, acceso.espacio);
   return espacio ? responder({ estado: "ok", espacio }) : responder({ estado: "error" }, 503);
 }
 
-type Cuerpo = { accion?: string; codigo?: unknown; recordar?: unknown; id?: unknown; valor?: unknown };
+type Cuerpo = { accion?: string; codigo?: unknown; recordar?: unknown; id?: unknown; valor?: unknown; tipo?: unknown; fecha?: unknown; datos?: unknown };
 
 export async function POST(request: Request, { params }: Contexto) {
   if (!rateLimit(request, { key: "espacio-accion", limit: 60, windowMs: 60_000 })) return rateLimitResponse();
@@ -72,6 +74,12 @@ export async function POST(request: Request, { params }: Contexto) {
       .not("compartido_at", "is", null)
       .select("id");
     return error || !data?.length ? responder({ error: "No se pudo guardar." }, error ? 503 : 404) : responder({ ok: true });
+  }
+  if (cuerpo.accion === "registro") {
+    const r = await guardarRegistro(admin, espacio, { id: cuerpo.id, tipo: cuerpo.tipo, fecha: cuerpo.fecha, datos: cuerpo.datos });
+    if (r.error !== undefined) return responder({ error: r.error }, r.status);
+    if (r.alertaNueva) after(() => avisarRiesgoEnRegistro(espacio.paciente_id));
+    return responder({ ok: true, riesgo: r.riesgo });
   }
   if (cuerpo.accion === "vista") {
     const { error } = await admin

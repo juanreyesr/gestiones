@@ -55,6 +55,7 @@ import { EspacioPaciente } from "./espacio-paciente";
 import { PanelEvolucion } from "./panel-evolucion";
 import { BitacoraCitas } from "./bitacora-citas";
 import { PlanTratamiento } from "./plan-tratamiento";
+import { RegistrosPaciente } from "./registros-paciente";
 import { PlanIAPaciente } from "./plan-ia";
 import { MetasPaciente } from "./metas-paciente";
 import { SesionActiva } from "./sesion-activa";
@@ -810,6 +811,7 @@ export function PacienteExpediente({
           <PanelEvolucion paciente={paciente} sesiones={sesiones} />
           <EvaluacionesPaciente paciente={paciente} />
           <IntervencionGuiada citaInicial={sesiones.length === 0} motivoCita={motivoUltimaCita} paciente={paciente} />
+          <RegistrosPaciente pacienteId={paciente.id} />
           <EspacioPaciente compromisos={compromisos} onCompromisoCambiado={cambiarCompromiso} paciente={paciente} />
           <DocumentosPaciente pacienteId={paciente.id} sesiones={sesiones} />
           <SectionCard

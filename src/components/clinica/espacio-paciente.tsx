@@ -25,6 +25,7 @@ import { urlPublica } from "@/lib/url-publica";
 import { ConfirmDialog } from "../confirm-dialog";
 import { IconoWhatsApp } from "./boton-whatsapp-paciente";
 import type { CambioCompromiso } from "./compromisos-pendientes";
+import { RegistrosActivos } from "./registros-activos";
 import { BTN_ACCENT, BTN_GHOST, Field, SectionCard } from "./ui";
 
 const TIPOS: { id: TipoAsignacion; nombre: string }[] = [
@@ -250,7 +251,7 @@ export function EspacioPaciente({
           <>
             <p className="text-sm leading-6 text-slate-300">
               Una página personal, con enlace y código, donde {paciente.esMenor ? "los padres o tutores ven" : "el paciente ve"} la próxima cita, las tareas que
-              tú elijas, los cuestionarios por responder y las lecturas o materiales que asignes. Nunca muestra tus notas, resúmenes ni puntuaciones.
+              tú elijas, los cuestionarios por responder, las lecturas o materiales que asignes y los registros (ánimo, sueño, pensamientos) que actives. Nunca muestra tus notas, resúmenes ni puntuaciones.
             </p>
             <button className={`${BTN_ACCENT} w-fit`} disabled={ocupado} onClick={() => void hacer(() => activarEspacio(paciente.id))} type="button">
               Activar espacio
@@ -329,6 +330,10 @@ export function EspacioPaciente({
                 <p className="text-sm text-slate-400">No hay compromisos ni tareas pendientes.</p>
               )}
               <p className="text-xs text-slate-400">Las nuevas quedan ocultas hasta que las marques aquí: revisa que el texto se entienda.</p>
+            </Bloque>
+
+            <Bloque titulo="Registros que llena">
+              <RegistrosActivos espacioId={espacio.id} esMenor={paciente.esMenor} />
             </Bloque>
 
             <Bloque

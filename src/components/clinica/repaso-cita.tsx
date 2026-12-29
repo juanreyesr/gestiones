@@ -4,10 +4,12 @@ import { AlertTriangle, ChevronDown, ClipboardList } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { fetchCompromisosSinCumplir } from "@/lib/clinica/compromisos";
+import { fetchRegistros, sinAtender } from "@/lib/clinica/registros";
 import { armarRepaso, recortar, type RepasoCita } from "@/lib/clinica/repaso";
 import { fetchSesionesDePaciente } from "@/lib/clinica/sesiones";
 import { claveDiaLocal, formatoFechaCorta } from "@/lib/clinica/slots";
 import type { CompromisoRow } from "@/lib/clinica/types";
+import { lineasResumen, resumirRegistros } from "@/lib/espacio/registros";
 import { fetchEvaluacionesDePaciente, fetchInformesDeRespuestasConEstado } from "@/lib/evaluaciones/evaluaciones";
 import { diasDesde } from "@/lib/evaluaciones/evolucion-paciente";
 import { CompromisosPendientes, type CambioCompromiso } from "./compromisos-pendientes";
@@ -65,22 +67,26 @@ export function BotonRepaso({ abierto, onClick }: { abierto: boolean; onClick: (
   );
 }
 
-type Datos = { repaso: RepasoCita; pendientes: CompromisoRow[]; fallos: string[] };
+type Datos = { repaso: RepasoCita; pendientes: CompromisoRow[]; fallos: string[]; registros: string[]; riesgos: { id: string; fecha: string; texto: string }[] };
 
 export function RepasoDeCita({ pacienteId }: { pacienteId: string }) {
   const [datos, setDatos] = useState<Datos | null>(null);
 
   const cargar = useCallback(async () => {
-    const [sesiones, compromisos, evaluaciones] = await Promise.all([
+    const [sesiones, compromisos, evaluaciones, registros] = await Promise.all([
       fetchSesionesDePaciente(pacienteId),
       fetchCompromisosSinCumplir(pacienteId),
       fetchEvaluacionesDePaciente(pacienteId),
+      fetchRegistros(pacienteId, 14),
     ]);
     const informes = await fetchInformesDeRespuestasConEstado(evaluaciones.respuestas.map((r) => r.id));
+    const resumen = resumirRegistros(registros.data, claveDiaLocal(new Date()));
     return {
+      registros: resumen ? lineasResumen(resumen) : [],
+      riesgos: registros.data.filter(sinAtender).map((r) => ({ id: r.id, fecha: r.fecha, texto: r.alertas.join("» · «") })),
       repaso: armarRepaso(sesiones.data, evaluaciones.respuestas, informes.data),
       pendientes: compromisos.data,
-      fallos: [sesiones.error && "sesiones", compromisos.error && "compromisos", evaluaciones.error && "evaluaciones", informes.error && "informes"].filter(Boolean) as string[],
+      fallos: [sesiones.error && "sesiones", compromisos.error && "compromisos", evaluaciones.error && "evaluaciones", informes.error && "informes", registros.error && "registros del paciente"].filter(Boolean) as string[],
     };
   }, [pacienteId]);
 
@@ -98,7 +104,7 @@ export function RepasoDeCita({ pacienteId }: { pacienteId: string }) {
     setDatos((actual) => actual && { ...actual, pendientes: actual.pendientes.map((c) => (c.id === id ? { ...c, ...cambio } : c)) });
 
   if (!datos) return <p className="text-xs text-slate-400" role="status">Preparando el repaso…</p>;
-  const { fallos, pendientes, repaso } = datos;
+  const { fallos, pendientes, registros, repaso, riesgos } = datos;
   const { alarmas, deterioros, evaluacion, sinFinalizar, ultima } = repaso;
   const falloSesiones = fallos.includes("sesiones");
   const falloInformes = fallos.includes("informes");
@@ -114,7 +120,7 @@ export function RepasoDeCita({ pacienteId }: { pacienteId: string }) {
         </div>
       ) : null}
 
-      {alarmas.length || deterioros.length ? (
+      {alarmas.length || deterioros.length || riesgos.length ? (
         <ul className="grid gap-1.5 border border-red-400/40 bg-red-400/10 p-2.5 text-sm text-red-100">
           {alarmas.map((a) => (
             <li className="flex items-start gap-2" key={a.id}>
@@ -122,6 +128,15 @@ export function RepasoDeCita({ pacienteId }: { pacienteId: string }) {
               <span className="min-w-0 break-words">
                 {a.textos.join(" · ")}
                 <span className="block text-xs opacity-75">{a.instrumento} · {formatoFechaCorta(`${a.fecha}T12:00:00`)} · {falloInformes ? "estado de atención desconocido" : "sin marcar como atendida"}</span>
+              </span>
+            </li>
+          ))}
+          {riesgos.map((r) => (
+            <li className="flex items-start gap-2" key={r.id}>
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span className="min-w-0 break-words">
+                Posible señal de riesgo: «{r.texto}»
+                <span className="block text-xs opacity-75">Registro en «Mi espacio» · {formatoFechaCorta(r.fecha)} · sin marcar como atendida</span>
               </span>
             </li>
           ))}
@@ -157,6 +172,14 @@ export function RepasoDeCita({ pacienteId }: { pacienteId: string }) {
       {ultima?.seguimiento ? (
         <Bloque titulo="Para retomar hoy">
           <Texto>{ultima.seguimiento}</Texto>
+        </Bloque>
+      ) : null}
+
+      {registros.length ? (
+        <Bloque titulo="Lo que anotó en los últimos 7 días">
+          {registros.map((l) => (
+            <p className="text-sm leading-6 text-slate-200" key={l}>{l}</p>
+          ))}
         </Bloque>
       ) : null}
 

@@ -3,6 +3,7 @@
 import { BookOpen, CalendarDays, Check, ClipboardList, ExternalLink, FileText, HeartPulse, LifeBuoy, LogOut } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { AsignacionEspacio, Espacio } from "@/lib/espacio/vista";
+import { RegistrosEspacio } from "./registros";
 
 type Estado = "cargando" | "ok" | "codigo" | "invalido" | "cerrado" | "no_disponible" | "error";
 
@@ -125,10 +126,12 @@ export function MiEspacio({ crisis, token }: { crisis: readonly string[]; token:
   const cargar = useCallback(async () => {
     try {
       const d = (await fetch(base, { cache: "no-store" }).then((r) => r.json())) as { estado?: Estado; espacio?: Espacio };
+      // Un fallo pasajero no quita lo que ya está en pantalla: se perdería un registro a medio escribir.
+      if (d.estado === "error" || !d.estado) return setEstado((e) => (e === "ok" ? e : "error"));
       setEspacio(d.espacio ?? null);
-      setEstado(d.estado ?? "error");
+      setEstado(d.estado);
     } catch {
-      setEstado("error");
+      setEstado((e) => (e === "ok" ? e : "error"));
     }
   }, [base]);
 
@@ -191,8 +194,19 @@ export function MiEspacio({ crisis, token }: { crisis: readonly string[]; token:
     asignaciones: e.asignaciones.map((a) => (a.id === id ? { ...a, ...c } : a)),
   });
 
+  const guardarRegistro = async (cuerpo: object) => {
+    try {
+      const res = await enviar({ accion: "registro", ...cuerpo });
+      const d = (await res.json().catch(() => ({}))) as { error?: string; riesgo?: boolean };
+      if (res.status === 401) return { error: "Tu sesión se cerró y esto no se guardó. Copia lo que escribiste, recarga la página y entra otra vez con tu código." };
+      return res.ok ? { riesgo: d.riesgo === true } : { error: d.error ?? "No se pudo guardar. Inténtalo de nuevo." };
+    } catch {
+      return { error: "Sin conexión: no se guardó. Inténtalo de nuevo sin cerrar la página." };
+    }
+  };
+
   const mensaje = MENSAJES[estado];
-  const vacio = espacio && !espacio.tareas.length && !espacio.evaluaciones.length && !espacio.asignaciones.length;
+  const vacio = espacio && !espacio.tareas.length && !espacio.evaluaciones.length && !espacio.asignaciones.length && !espacio.registros.activos.length;
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
@@ -246,6 +260,16 @@ export function MiEspacio({ crisis, token }: { crisis: readonly string[]; token:
                 </div>
               )}
             </Tarjeta>
+
+            {espacio.registros.activos.length ? (
+              <RegistrosEspacio
+                activos={espacio.registros.activos}
+                crisis={crisis}
+                guardar={guardarRegistro}
+                onGuardado={() => void cargar()}
+                recientes={espacio.registros.recientes}
+              />
+            ) : null}
 
             {espacio.tareas.length ? (
               <Tarjeta icono={Check} titulo="Tus tareas">

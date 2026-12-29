@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import type { PacienteRow } from "@/lib/clinica/types";
 import { ESCALAS, type EscalaId } from "@/lib/evaluaciones/escalas/catalogo";
-import { datosEscalaGuardados } from "@/lib/evaluaciones/escalas/codigo";
+import { datosEscalaGuardados, mismoRespondiente } from "@/lib/evaluaciones/escalas/codigo";
 import { informeEscalaHtml, type AplicacionEscala } from "@/lib/evaluaciones/escalas/informe-html";
 import { areasEscala, informePacienteEscala, opcionesPorDefectoEscala, tieneInformePaciente } from "@/lib/evaluaciones/escalas/informe-paciente";
 import type { EvaluacionRespuestaRow } from "@/lib/evaluaciones/evaluaciones";
@@ -31,12 +31,12 @@ export function InformeEscala({
 }) {
   const [notasPrivadas, setNotasPrivadas] = useState("");
   const datos = useMemo(() => datosEscalaGuardados(id, actual.datos), [actual, id]);
-  // Solo se compara lo comparable: en las escalas de cuidadores, la misma relación (madre con madre, docente con docente).
+  // Solo se compara lo comparable: en las escalas de cuidadores, la misma persona (dos docentes distintos no son una evolución).
   const anteriores = useMemo(
     () =>
       respuestas
         .filter((r) => r.instrumento === id && r.id !== actual.id && orden(r) < orden(actual))
-        .filter((r) => ESCALAS[id].responde === "paciente" || r.respondienteRelacion === actual.respondienteRelacion)
+        .filter((r) => ESCALAS[id].responde === "paciente" || mismoRespondiente(r, actual))
         .sort((a, b) => orden(a).localeCompare(orden(b)))
         .flatMap((r): AplicacionEscala[] => {
           const d = datosEscalaGuardados(id, r.datos);

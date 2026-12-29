@@ -80,7 +80,10 @@ export type CitaPublica = {
   pasada: boolean;
 };
 
-export async function leerCitaPublica(admin: SupabaseClient, citaId: string): Promise<CitaPublica | null> {
+type UbicacionPaciente = { pais: string | null; zona_horaria: string | null; telefono: string | null };
+
+/** Con «lector», la fecha y la hora salen en la zona de quien consulta (la pareja que asiste a una cita ajena). */
+export async function leerCitaPublica(admin: SupabaseClient, citaId: string, lector?: UbicacionPaciente): Promise<CitaPublica | null> {
   const { data } = await admin
     .from("gestionesjj_citas")
     .select("id,inicio,fin,estado,modalidad,contacto_nombre,contacto_telefono,gestionesjj_pacientes(nombre,telefono,pais,zona_horaria)")
@@ -90,7 +93,9 @@ export async function leerCitaPublica(admin: SupabaseClient, citaId: string): Pr
   if (!cita) return null;
 
   const telefono = cita.gestionesjj_pacientes?.telefono ?? cita.contacto_telefono;
-  const datos = { pais: cita.gestionesjj_pacientes?.pais, zonaHoraria: cita.gestionesjj_pacientes?.zona_horaria, telefono };
+  const datos = lector
+    ? { pais: lector.pais, zonaHoraria: lector.zona_horaria, telefono: lector.telefono }
+    : { pais: cita.gestionesjj_pacientes?.pais, zonaHoraria: cita.gestionesjj_pacientes?.zona_horaria, telefono };
   const zona = zonaDe(datos);
   const nombre = cita.gestionesjj_pacientes?.nombre ?? cita.contacto_nombre ?? "";
   const { fecha, hora } = formatear(cita.inicio, zona);

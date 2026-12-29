@@ -70,7 +70,7 @@ const ok = (data) => ({ data, count: data.length, error: null });
 const fallo = { data: null, count: null, error: { message: "fallo ficticio" } };
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
-function cliente(informes, respuestas = [respuesta]) {
+function cliente(informes, respuestas = [respuesta], registros = ok([])) {
   const yo = {
     informes,
     lecturas: [],
@@ -80,6 +80,10 @@ function cliente(informes, respuestas = [respuesta]) {
         select(_columnas, opts) { opciones = opts; return q; },
         eq() { return q; },
         order() { return q; },
+        gte() { return q; },
+        neq() { return q; },
+        is() { return q; },
+        limit() { return q; },
         in(columna, ids) {
           assert.equal(tabla, "gestionesjj_evaluacion_informes");
           assert.equal(columna, "respuesta_id");
@@ -91,6 +95,7 @@ function cliente(informes, respuestas = [respuesta]) {
             yo.lecturas.push({ tabla, opciones });
             if (tabla === "gestionesjj_evaluacion_respuestas") return ok(respuestas);
             if (tabla === "gestionesjj_evaluaciones") return ok([]);
+            if (tabla === "gestionesjj_paciente_registros") return registros;
             assert.equal(tabla, "gestionesjj_evaluacion_informes");
             if (yo.informes instanceof Error) throw yo.informes;
             return yo.informes;
@@ -163,6 +168,15 @@ test("sin respuestas no se consulta informes ni se muestra error ficticio", asyn
   const vista = await abrir(c);
   assert.equal(c.lecturas.filter(l => l.tabla === "gestionesjj_evaluacion_informes").length, 0);
   assert.doesNotMatch(textos(vista), /repaso está incompleto/);
+});
+
+test("registros de «Mi espacio»: alerta sin atender, atendida, fallo y sin la migración", async () => {
+  const registro = (x) => ({ id: "g1", tipo: "animo", fecha: "2020-01-01", datos: { animo: 1, ansiedad: 9, nota: "" }, alertas: ["texto ficticio"], atendido_at: null, ...x });
+  const ver = async (registros) => textos(await abrir(cliente(ok([]), [], registros)));
+  assert.match(await ver(ok([registro()])), /Posible señal de riesgo: «texto ficticio»/);
+  assert.doesNotMatch(await ver(ok([registro({ atendido_at: "2020-01-02" })])), /Posible señal/);
+  assert.match(await ver(fallo), /No se pudo leer: registros del paciente/);
+  assert.doesNotMatch(await ver({ data: null, error: { code: "PGRST205", message: "Could not find the table in the schema cache" } }), /No se pudo leer/);
 });
 
 test("lector original conserva contrato de mapa, incluso ante error devuelto", async () => {
