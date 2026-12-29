@@ -51,6 +51,7 @@ import { IntervencionGuiada } from "./intervencion-guiada";
 import { MotivoYMetas } from "./comparativa-motivo";
 import { AntesProximaSesion } from "./antes-proxima-sesion";
 import { DocumentosPaciente } from "./documentos-paciente";
+import { EspacioPaciente } from "./espacio-paciente";
 import { PanelEvolucion } from "./panel-evolucion";
 import { BitacoraCitas } from "./bitacora-citas";
 import { PlanTratamiento } from "./plan-tratamiento";
@@ -809,6 +810,7 @@ export function PacienteExpediente({
           <PanelEvolucion paciente={paciente} sesiones={sesiones} />
           <EvaluacionesPaciente paciente={paciente} />
           <IntervencionGuiada citaInicial={sesiones.length === 0} motivoCita={motivoUltimaCita} paciente={paciente} />
+          <EspacioPaciente compromisos={compromisos} onCompromisoCambiado={cambiarCompromiso} paciente={paciente} />
           <DocumentosPaciente pacienteId={paciente.id} sesiones={sesiones} />
           <SectionCard
             plegable={{

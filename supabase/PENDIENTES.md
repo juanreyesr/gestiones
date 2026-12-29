@@ -10,7 +10,9 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
   computadora y aprobar cada ventana de Supabase.
 
 ## Pendientes
-Ninguna por ahora.
+| Migración | Qué activa | Mientras no se aplique |
+| --- | --- | --- |
+| `086_gestionesjj_espacio_paciente.sql` | «Mi espacio» del paciente: enlace con código, lecturas y materiales asignados, y tareas que el paciente marca como hechas. | La sección «Espacio del paciente» del expediente avisa que falta y `/mi-espacio/…` responde «no disponible». Lo demás funciona igual. |
 
 ## Aplicadas
 | Migración | Fecha | Verificación |

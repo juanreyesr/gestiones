@@ -122,6 +122,9 @@ export type CompromisoRow = {
   cumplidoEnSesionId: string | null;
   /** Cuándo se marcó «ya no aplica» (migración 083). Deja de estar pendiente sin contar como cumplido. */
   noAplicaAt: string | null;
+  /** «Mi espacio» (migración 086): cuándo se compartió con el paciente y cuándo lo marcó como hecho. */
+  compartidoAt?: string | null;
+  pacienteHechoAt?: string | null;
   creadoAt: string;
   orden: number;
 };
