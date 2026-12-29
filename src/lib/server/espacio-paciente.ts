@@ -33,20 +33,24 @@ export async function accesoEspacio(token: string): Promise<Acceso> {
 
 /** La próxima cita, también si asiste como pareja a la de otra persona (sin enlace a la cita ajena). */
 async function proximaCita(admin: SupabaseClient, pacienteId: string): Promise<CitaEspacio | null> {
+  const ahora = new Date().toISOString();
   const consulta = (columna: "paciente_id" | "pareja_paciente_id") =>
     admin
       .from("gestionesjj_citas")
       .select("id,inicio")
       .eq(columna, pacienteId)
       .in("estado", ["pendiente", "confirmada"])
-      .gt("fin", new Date().toISOString())
+      .gt("fin", ahora)
       .order("inicio", { ascending: true })
       .limit(1);
   const [propia, pareja] = await Promise.all([consulta("paciente_id"), consulta("pareja_paciente_id")]);
-  if (propia.error) throw new Error("citas");
+  // Solo afirmar que no hay cita después de dos lecturas completas y exitosas.
+  const filasValidas = (data: unknown): data is { id: string; inicio: string }[] =>
+    Array.isArray(data) && data.length <= 1 && data.every((c) => c && typeof c.id === "string" && c.id && typeof c.inicio === "string" && Number.isFinite(Date.parse(c.inicio)));
+  if (propia.error || pareja.error || !filasValidas(propia.data) || !filasValidas(pareja.data)) throw new Error("citas");
   const candidatas = [
-    ...((propia.data ?? []) as { id: string; inicio: string }[]).map((c) => ({ ...c, esPropia: true })),
-    ...((pareja.data ?? []) as { id: string; inicio: string }[]).map((c) => ({ ...c, esPropia: false })),
+    ...propia.data.map((c) => ({ ...c, esPropia: true })),
+    ...pareja.data.map((c) => ({ ...c, esPropia: false })),
   ].sort((a, b) => Date.parse(a.inicio) - Date.parse(b.inicio));
   const elegida = candidatas[0];
   if (!elegida) return null;
@@ -57,8 +61,15 @@ async function proximaCita(admin: SupabaseClient, pacienteId: string): Promise<C
     if (error || !data) throw new Error("zona");
     lector = data as NonNullable<typeof lector>;
   }
-  const cita = await leerCitaPublica(admin, elegida.id, lector);
-  if (!cita) return null;
+  // Verificar de nuevo la pertenencia y el estado al leer el detalle: una cita
+  // reasignada, cancelada o movida mientras se consultaba exige recargar.
+  const cita = await leerCitaPublica(admin, elegida.id, lector, {
+    columna: elegida.esPropia ? "paciente_id" : "pareja_paciente_id", pacienteId,
+  });
+  if (!cita || cita.id !== elegida.id || Date.parse(cita.inicio) !== Date.parse(elegida.inicio)
+    || !["pendiente", "confirmada"].includes(cita.estado) || !Number.isFinite(Date.parse(cita.fin)) || Date.parse(cita.fin) <= Date.now()) {
+    throw new Error("citas");
+  }
   const token = elegida.esPropia ? tokenCita(elegida.id) : null;
   return {
     fecha: cita.fecha,
@@ -84,7 +95,7 @@ async function leerRegistros(admin: SupabaseClient, espacio: FilaEspacio) {
   return e ? null : { activos, filas: (data ?? []) as FilaRegistro[] };
 }
 
-/** null si algo no se pudo leer: mejor pedir que reintente que mostrar un espacio vacío. */
+/** null si el espacio no se pudo leer; si solo falla la agenda, conserva los registros y señala la cita como no disponible. */
 export async function leerEspacio(admin: SupabaseClient, espacio: FilaEspacio) {
   const pacienteId = espacio.paciente_id;
   const [paciente, compromisos, evaluaciones, asignaciones, cita, registros, metas] = await Promise.all([
@@ -112,11 +123,12 @@ export async function leerEspacio(admin: SupabaseClient, espacio: FilaEspacio) {
     leerMetas(admin, pacienteId),
   ]);
   const fila = paciente.data as { nombre: string; es_menor: boolean | null } | null;
-  if (!fila || compromisos.error || evaluaciones.error || asignaciones.error || cita === undefined || !registros || !metas) return null;
+  if (!fila || compromisos.error || evaluaciones.error || asignaciones.error || !registros || !metas) return null;
   return armarEspacio({
     nombre: fila.nombre,
     esMenor: fila.es_menor === true,
-    cita,
+    cita: cita ?? null,
+    citaNoDisponible: cita === undefined,
     compromisos: (compromisos.data ?? []) as FilaCompromiso[],
     evaluaciones: (evaluaciones.data ?? []) as FilaEvaluacion[],
     asignaciones: (asignaciones.data ?? []) as FilaAsignacion[],

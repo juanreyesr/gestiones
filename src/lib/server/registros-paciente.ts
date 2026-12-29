@@ -19,6 +19,12 @@ type Resultado = { error?: undefined; riesgo: boolean; alertaNueva: boolean } | 
 const NO_GUARDADO: Resultado = { error: "No se pudo guardar. Inténtalo de nuevo.", status: 503 };
 const NO_VALIDO: Resultado = { error: "Solicitud no válida.", status: 400 };
 
+// Los datos validados tienen las mismas claves en el mismo orden (independientemente del
+// orden que devuelva jsonb). La normalización evita avisar por un mero cambio de espacios.
+const normalizarEspacios = (texto: string) => texto.replace(/\s+/g, " ").trim();
+const contenidoComparable = (datos: unknown) =>
+  JSON.stringify(datos, (_clave, valor: unknown) => typeof valor === "string" ? normalizarEspacios(valor) : valor);
+
 /**
  * Guarda lo que anotó el paciente. Ánimo y sueño: uno por día, repetir lo
  * corrige. Pensamientos: el id lo pone la página, para que reintentar no lo
@@ -57,13 +63,20 @@ export async function guardarRegistro(
   // Ya existía: se corrige. Siempre dentro del paciente del enlace. Solo se escribe sobre la
   // versión leída (updated_at): si otra pestaña guardó en medio, se vuelve a leer para no pisar su alerta.
   for (let intento = 0; intento < 4; intento++) {
-    const consulta = tabla().select("id,alertas,updated_at").eq("paciente_id", espacio.paciente_id).eq("tipo", tipo);
+    const consulta = tabla().select("id,fecha,datos,alertas,updated_at").eq("paciente_id", espacio.paciente_id).eq("tipo", tipo);
     const previo = await (tipo === "pensamiento" ? consulta.eq("id", id) : consulta.eq("fecha", fecha)).maybeSingle();
     if (previo.error) return NO_GUARDADO;
-    const fila = previo.data as { id: string; alertas: string[] | null; updated_at: string } | null;
+    const fila = previo.data as { id: string; fecha: string; datos: unknown; alertas: string[] | null; updated_at: string } | null;
     if (!fila) return NO_VALIDO;
     const anteriores = fila.alertas ?? [];
-    const alertaNueva = alertas.some((a) => !anteriores.includes(a));
+    const anterior = validarRegistro(tipo, fila.datos).registro;
+    const contextoCambio = !anterior || fila.fecha !== fecha ||
+      contenidoComparable(anterior.datos) !== contenidoComparable(v.registro.datos);
+    const anterioresNormalizadas = new Set(anteriores.map(normalizarEspacios));
+    // La lista histórica no indica que la versión ACTUAL se haya revisado. Si reaparece
+    // una señal atendida, o cambia su contexto, se vuelve a abrir aunque use la misma frase.
+    // Una retransmisión idéntica no cambia el contexto ni genera un aviso repetido.
+    const alertaNueva = riesgo && (contextoCambio || alertas.some((a) => !anterioresNormalizadas.has(normalizarEspacios(a))));
     const { data, error: e } = await tabla()
       .update({
         fecha,

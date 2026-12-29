@@ -24,6 +24,8 @@ export type CitaEspacio = { fecha: string; hora: string; modalidad: string | nul
 export type Espacio = {
   nombre: string;
   cita: CitaEspacio | null;
+  /** No se pudo verificar la agenda; no equivale a no tener citas. */
+  citaNoDisponible?: boolean;
   tareas: TareaEspacio[];
   metas: MetaEspacio[];
   evaluaciones: EvaluacionEspacio[];
@@ -75,6 +77,8 @@ export function armarEspacio(datos: {
   nombre: string;
   esMenor: boolean;
   cita: CitaEspacio | null;
+  /** No se pudo verificar la agenda; no equivale a no tener citas. */
+  citaNoDisponible?: boolean;
   compromisos: FilaCompromiso[];
   evaluaciones: FilaEvaluacion[];
   asignaciones: FilaAsignacion[];
@@ -86,7 +90,8 @@ export function armarEspacio(datos: {
   const activos = (datos.registrosActivos ?? []).filter(esTipoRegistro);
   return {
     nombre: datos.nombre.trim().split(/\s+/)[0] ?? "",
-    cita: datos.cita,
+    cita: datos.citaNoDisponible ? null : datos.cita,
+    ...(datos.citaNoDisponible ? { citaNoDisponible: true } : {}),
     tareas: datos.compromisos.filter(tareaVisible).map((c) => ({ id: c.id, texto: c.descripcion, hecha: Boolean(c.paciente_hecho_at) })),
     metas: (datos.metas ?? []).filter(metaVisible).map((m) => ({
       id: m.id,
