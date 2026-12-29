@@ -237,17 +237,20 @@ export function PanelEvolucion({ paciente, sesiones }: { paciente: PacienteRow; 
           <PerfilJjrTiempo key={p.clave} perfil={p} />
         ))}
 
-        {hitos.length ? (
-          <div className="grid gap-1.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Orientación vocacional</div>
-            {hitos.map((h) => (
+        {[
+          { titulo: "Otras escalas", lista: hitos.filter((h) => h.tipo === "escala") },
+          { titulo: "Orientación vocacional", lista: hitos.filter((h) => h.tipo !== "escala") },
+        ].map((g) => g.lista.length ? (
+          <div className="grid gap-1.5" key={g.titulo}>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{g.titulo}</div>
+            {g.lista.map((h) => (
               <div className="text-sm text-slate-300" key={h.respuestaId}>
                 <span className="text-slate-500">{formatoFechaCorta(h.fecha)} · </span>
                 <strong className="text-white">{h.titulo}</strong> — {h.detalle}
               </div>
             ))}
           </div>
-        ) : null}
+        ) : null)}
 
         <p className="text-[11px] leading-5 text-slate-500">
           Cómo leer las gráficas: un número más bajo = menos molestias. El fondo indica el nivel (verde bajo, amarillo intermedio, rojo

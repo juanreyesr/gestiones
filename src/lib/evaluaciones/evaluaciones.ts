@@ -172,7 +172,11 @@ export const RESPONDIENTE_TERAPEUTA = "Terapeuta";
  * existente, política de inserción del propietario; sin consentimiento previo ni aviso por Telegram,
  * porque no pasa por el enlace público). Reemplazar una versión anterior = `eliminarRespuesta`.
  */
-export async function guardarFichaTerapeuta(pacienteId: string, datos: Record<string, unknown>) {
+export const guardarFichaTerapeuta = (pacienteId: string, datos: Record<string, unknown>) =>
+  guardarRespuestaTerapeuta(pacienteId, "ficha", datos, RESPONDIENTE_TERAPEUTA, RESPONDIENTE_TERAPEUTA);
+
+/** Guarda en el expediente una respuesta llenada en el panel (ficha o escala aplicada por el terapeuta). */
+export async function guardarRespuestaTerapeuta(pacienteId: string, instrumento: string, datos: Record<string, unknown>, nombre: string, relacion: string) {
   const supabase = getSupabaseClient();
   if (!supabase) return { error: SIN_SUPABASE, id: null as string | null };
   const hoy = new Date();
@@ -181,9 +185,9 @@ export async function guardarFichaTerapeuta(pacienteId: string, datos: Record<st
     .from("gestionesjj_evaluacion_respuestas")
     .insert({
       paciente_id: pacienteId,
-      instrumento: "ficha",
-      respondiente_nombre: RESPONDIENTE_TERAPEUTA,
-      respondiente_relacion: RESPONDIENTE_TERAPEUTA,
+      instrumento,
+      respondiente_nombre: nombre,
+      respondiente_relacion: relacion,
       fecha,
       datos,
       origen: "codigo",

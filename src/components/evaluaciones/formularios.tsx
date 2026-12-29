@@ -3,6 +3,8 @@
 import type { ReactNode } from "react";
 import type { BBreveBorrador } from "@/lib/evaluaciones/b-breve/codigo";
 import { modulosDeOpciones, type EapiBorrador } from "@/lib/evaluaciones/eapi/codigo";
+import { ESCALA_IDS } from "@/lib/evaluaciones/escalas/catalogo";
+import type { EscalaBorrador } from "@/lib/evaluaciones/escalas/codigo";
 import { opcionesFicha } from "@/lib/evaluaciones/fichas/codigo";
 import type { FichaBorrador } from "@/lib/evaluaciones/fichas/codigo";
 import { formaDeOpciones, type JjrBorrador } from "@/lib/evaluaciones/jjr/codigo";
@@ -12,6 +14,7 @@ import type { TemperamentosBorrador } from "@/lib/evaluaciones/temperamentos/cod
 import type { ValoresBorrador } from "@/lib/evaluaciones/valores/codigo";
 import { BBreveForm } from "./b-breve-form";
 import { EapiForm } from "./eapi-form";
+import { EscalaForm } from "./escala-form";
 import { FichaForm } from "./ficha-form";
 import { JjrForm } from "./jjr-form";
 import { MceaForm } from "./mcea-form";
@@ -34,6 +37,10 @@ export type PropsFormulario = {
  * calificación: quien responde no ve puntuaciones.
  */
 export const FORMULARIOS: Record<string, (p: PropsFormulario) => ReactNode> = {
+  // Escalas publicadas: un solo formulario para todas.
+  ...Object.fromEntries(
+    ESCALA_IDS.map((id) => [id, (p: PropsFormulario) => <EscalaForm borradorInicial={(p.borrador as EscalaBorrador | null) ?? null} id={id} token={p.token} />])
+  ),
   "b-breve": (p) => <BBreveForm borradorInicial={(p.borrador as BBreveBorrador | null) ?? null} codigoCaso={p.codigoCaso} token={p.token} />,
   eapi: (p) => (
     <EapiForm borradorInicial={(p.borrador as EapiBorrador | null) ?? null} codigoCaso={p.codigoCaso} modulos={modulosDeOpciones(p.opciones)} token={p.token} />

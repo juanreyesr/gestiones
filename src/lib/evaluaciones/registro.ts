@@ -16,6 +16,9 @@ import { avanceBBreve, limpiarBorradorBBreve, validarBBreve } from "./b-breve/co
 import { calificarEapi } from "./eapi/calificacion";
 import { avanceEapi, FORMA_MODULOS, limpiarBorradorEapi, MODULOS_EAPI, modulosDeOpciones, validarEapi } from "./eapi/codigo";
 import type { EvaluacionRespuestaRow } from "./evaluaciones";
+import { calificarEscala } from "./escalas/calificacion";
+import { ESCALA_IDS, ESCALAS, type EscalaId } from "./escalas/catalogo";
+import { avanceEscala, datosEscalaGuardados, limpiarBorradorEscala } from "./escalas/codigo";
 import { instrumentoPorId } from "./instrumentos";
 import { NOMBRES_CAMPOS } from "./jjr/banco";
 import { calificarJjr, camposPrincipales, mediaTexto, ordenPorInteres } from "./jjr/calificacion";
@@ -131,7 +134,39 @@ function jjr(id: InstrumentoJjr): DefinicionInstrumento {
   };
 }
 
+/** Escalas publicadas (escalas/): misma definición para todas. */
+function escala(id: EscalaId): DefinicionInstrumento {
+  const e = ESCALAS[id];
+  return {
+    sigla: e.sigla,
+    nombreCorto: () => e.sigla,
+    escalas: () => ({ seguras: [e.sigla], posibles: [] }),
+    escalasAplicadas: () => [e.sigla],
+    opcionesPublicas: sinOpciones,
+    avance: (b) => avanceEscala(id, limpiarBorradorEscala(id, b)),
+    opcionesNueva: sinOpciones,
+    resumen: (r) => {
+      const d = datosEscalaGuardados(id, r.datos);
+      if (!d) return null;
+      const c = calificarEscala(d);
+      return {
+        puntuaciones: c.subescalas.map((s) => (id === "c-ssrs" ? `${s.nombre}: ${s.nivel}` : `${e.sigla} · ${s.nombre}: ${s.texto} (${s.min}–${s.max}), ${s.nivel.toLowerCase()}`)),
+        alertas: c.alertas,
+        insignia: c.insignia,
+        alarma: c.alertas.length > 0,
+      };
+    },
+    evolucion: (r) => {
+      const d = datosEscalaGuardados(id, r.datos);
+      if (!d) return null;
+      const c = calificarEscala(d);
+      return { puntos: [], hito: { tipo: "escala", titulo: c.insignia, detalle: c.subescalas.map((s) => (id === "c-ssrs" ? s.nivel : `${s.nombre} ${s.texto}`)).join(" · ") } };
+    },
+  };
+}
+
 export const REGISTRO: Record<string, DefinicionInstrumento> = {
+  ...Object.fromEntries(ESCALA_IDS.map((id) => [id, escala(id)])),
   "b-breve": {
     sigla: "B16",
     nombreCorto: () => base("b-breve"),

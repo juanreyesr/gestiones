@@ -19,6 +19,15 @@ const EVENTO_TODAS = "gjj-expediente-todas";
 /** Pide a «Intervención guiada» llenar o enviar una ficha terapéutica (detail: { ficha, accion }). */
 export const EVENTO_ACCION_FICHA = "gjj-accion-ficha";
 export type AccionFicha = { ficha: string; accion: "llenar" | "enviar" };
+/** Pide a «Evaluaciones» preparar el envío de un instrumento o aplicarlo en el panel. */
+export const EVENTO_USAR_INSTRUMENTO = "gjj-usar-instrumento";
+export type UsarInstrumento = {
+  instrumento: string;
+  accion: "enviar" | "aplicar";
+  opciones?: Record<string, unknown>;
+  /** Al guardar una aplicación del terapeuta (p. ej. marcar la propuesta como aplicada). */
+  alGuardar?: () => void;
+};
 const clave = (id: string) => `gjj-expediente-seccion-${id}`;
 
 /** Abre una sección y la lleva a la vista. */

@@ -3,6 +3,7 @@
 import {
   AlertTriangle,
   ChevronLeft,
+  ClipboardPen,
   Copy,
   FileJson,
   Lock,
@@ -42,15 +43,17 @@ import { tareaDeFicha } from "@/lib/evaluaciones/fichas/intervencion";
 import { urlPublica } from "@/lib/url-publica";
 import { IconoWhatsApp } from "./boton-whatsapp-paciente";
 import { edadEn } from "./informe-jjr";
+import { AplicarEscala } from "./aplicar-escala";
 import { AlarmaAtencion } from "./alarma-atencion";
-import { EVENTO_ABRIR_RESPUESTA, EVENTO_EVALUACIONES_CAMBIO } from "./seccion-plegable";
+import { abrirSeccion, EVENTO_ABRIR_RESPUESTA, EVENTO_EVALUACIONES_CAMBIO, EVENTO_USAR_INSTRUMENTO, type UsarInstrumento } from "./seccion-plegable";
 import { INFORMES, OPCIONES_ASIGNAR } from "./registro-informes";
 import { BTN_ACCENT, BTN_DANGER, BTN_GHOST, Field, SectionCard } from "./ui";
+import { esEscala, ESCALAS, type EscalaId } from "@/lib/evaluaciones/escalas/catalogo";
 import { opcionesFicha } from "@/lib/evaluaciones/fichas/codigo";
 import { enlaceFicha } from "@/lib/evaluaciones/fichas/intervencion";
 import { baseMotivo } from "@/lib/evaluaciones/fichas/motivo";
 
-type Vista = { tipo: "lista" } | { tipo: "informe"; respuestaId: string };
+type Vista = { tipo: "lista" } | { tipo: "aplicar"; id: EscalaId; alGuardar?: () => void } | { tipo: "informe"; respuestaId: string };
 
 /** "hace 5 min", "hace 2 h", o la fecha. */
 function haceCuanto(iso: string) {
@@ -136,6 +139,30 @@ export function EvaluacionesPaciente({ paciente }: { paciente: PacienteRow }) {
     window.addEventListener(EVENTO_ABRIR_RESPUESTA, abrir);
     return () => window.removeEventListener(EVENTO_ABRIR_RESPUESTA, abrir);
   }, []);
+
+  const elegirInstrumento = useCallback(
+    (id: string, opciones?: Record<string, unknown>) => {
+      const i = instrumentoPorId(id);
+      const responde = i?.responde ?? "cuidador";
+      setInstrumento(id);
+      setOpcionesAsignar(opciones ?? OPCIONES_ASIGNAR[id]?.inicial() ?? {});
+      setEtiquetas(etiquetasSugeridas(paciente, responde === "cuidador" && paciente.esMenor ? (i?.respuestasPorDefecto ?? 1) : 1, responde));
+    },
+    [paciente]
+  );
+
+  // El plan de tratamiento pide enviar o aplicar una prueba sugerida.
+  useEffect(() => {
+    const usar = (e: Event) => {
+      const d = (e as CustomEvent<UsarInstrumento>).detail;
+      if (d.accion === "aplicar" && esEscala(d.instrumento)) return setVista({ tipo: "aplicar", id: d.instrumento, alGuardar: d.alGuardar });
+      elegirInstrumento(d.instrumento, d.opciones);
+      setAsignando(true);
+      setVista({ tipo: "lista" });
+    };
+    window.addEventListener(EVENTO_USAR_INSTRUMENTO, usar);
+    return () => window.removeEventListener(EVENTO_USAR_INSTRUMENTO, usar);
+  }, [elegirInstrumento]);
 
   const urlDe = (ev: EvaluacionRow) => urlPublica(`/evaluacion/${ev.token}`);
   const usadasDe = (ev: EvaluacionRow) => respuestas.filter((r) => r.evaluacionId === ev.id).length;
@@ -275,9 +302,33 @@ export function EvaluacionesPaciente({ paciente }: { paciente: PacienteRow }) {
 
   const enlacesAbiertos = evaluaciones.filter((ev) => ev.estado === "abierta").length;
 
+  if (vista.tipo === "aplicar") {
+    return (
+      <div id="seccion-evaluaciones">
+        <AplicarEscala
+          id={vista.id}
+          key={vista.id}
+          onCancelar={() => setVista({ tipo: "lista" })}
+          onGuardada={(respuestaId) => {
+            const { alGuardar } = vista;
+            setAsignando(false);
+            void cargar().then(() => {
+              setVista(respuestaId ? { tipo: "informe", respuestaId } : { tipo: "lista" });
+              alGuardar?.();
+              abrirSeccion("evaluaciones");
+            });
+          }}
+          paciente={paciente}
+        />
+      </div>
+    );
+  }
+
   if (vista.tipo === "informe") {
     const actual = respuestas.find((r) => r.id === vista.respuestaId);
     const original = actual ? evaluaciones.find((ev) => ev.id === actual.evaluacionId) : undefined;
+    // Una entrevista (C-SSRS) no se manda por enlace: tampoco sus seguimientos.
+    const porEnlace = Boolean(actual) && !(actual!.instrumento === "ficha" && esFichaDelTerapeuta(actual!.datos)) && !instrumentoPorId(actual!.instrumento)?.soloTerapeuta;
     return (
       <InformeRespuesta
         informe={actual ? informes[actual.id] : undefined}
@@ -286,7 +337,7 @@ export function EvaluacionesPaciente({ paciente }: { paciente: PacienteRow }) {
           window.dispatchEvent(new CustomEvent(EVENTO_EVALUACIONES_CAMBIO, { detail: "informe" }));
         }}
         onProgramar={
-          actual && !esFichaDelTerapeuta(actual.datos)
+          actual && porEnlace
             ? (cadaDias: number) =>
                 void programarSeguimiento(
                   actual.instrumento,
@@ -298,7 +349,7 @@ export function EvaluacionesPaciente({ paciente }: { paciente: PacienteRow }) {
             : undefined
         }
         onNuevaAplicacion={
-          actual && !esFichaDelTerapeuta(actual.datos)
+          actual && porEnlace
             ? () =>
                 void nuevaAplicacion(
                   actual.instrumento,
@@ -347,25 +398,27 @@ export function EvaluacionesPaciente({ paciente }: { paciente: PacienteRow }) {
           <Field label="Instrumento">
             <select
               className="field"
-              onChange={(e) => {
-                setInstrumento(e.target.value);
-                setOpcionesAsignar(OPCIONES_ASIGNAR[e.target.value]?.inicial() ?? {});
-                const i = instrumentoPorId(e.target.value);
-                const responde = i?.responde ?? "cuidador";
-                setEtiquetas(
-                  etiquetasSugeridas(paciente, responde === "cuidador" && paciente.esMenor ? (i?.respuestasPorDefecto ?? 1) : 1, responde)
-                );
-              }}
+              onChange={(e) => elegirInstrumento(e.target.value)}
               value={instrumento}
             >
-              {INSTRUMENTOS.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.nombre}
-                </option>
+              {[
+                { grupo: "Evaluaciones y fichas", lista: INSTRUMENTOS.filter((i) => !esEscala(i.id)) },
+                { grupo: "Escalas breves", lista: INSTRUMENTOS.filter((i) => esEscala(i.id)) },
+              ].map((g) => (
+                <optgroup key={g.grupo} label={g.grupo}>
+                  {g.lista.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.nombre}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </Field>
           <p className="text-xs leading-5 text-slate-400">{instrumentoPorId(instrumento)?.descripcion}</p>
+          {esEscala(instrumento) ? <p className="-mt-2 text-[11px] leading-4 text-slate-500">Uso: {ESCALAS[instrumento].uso}</p> : null}
+          {instrumentoPorId(instrumento)?.soloTerapeuta ? null : (
+          <>
           <Field label="¿Cuántas personas lo responderán? (un enlace para cada una)">
             <select
               className="field"
@@ -438,8 +491,8 @@ export function EvaluacionesPaciente({ paciente }: { paciente: PacienteRow }) {
                   </span>
                 ))}
                 <span className="text-amber-200/80">
-                  PHQ-9 y GAD-7 preguntan por las últimas 2 semanas: repetirlos antes de {DIAS_SOLAPE} días puede sesgar las respuestas y no
-                  aporta un cambio interpretable. Considera esperar, cerrar el enlace anterior o elegir otras escalas.
+                  Repetir la misma escala antes de {DIAS_SOLAPE} días puede sesgar las respuestas y no aporta un cambio interpretable (PHQ-9 y GAD-7
+                  preguntan por las últimas 2 semanas). Considera esperar, cerrar el enlace anterior o elegir otras escalas.
                 </span>
               </div>
             ) : null;
@@ -459,10 +512,20 @@ export function EvaluacionesPaciente({ paciente }: { paciente: PacienteRow }) {
               Este instrumento lo responden los padres o cuidadores. El paciente no está marcado como menor de edad.
             </p>
           ) : null}
-          <div className="flex gap-2">
-            <button className={BTN_ACCENT} onClick={() => void handleAsignar()} type="button">
-              {etiquetas.length > 1 ? `Crear ${etiquetas.length} enlaces` : "Crear enlace"}
-            </button>
+          </>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {instrumentoPorId(instrumento)?.soloTerapeuta ? null : (
+              <button className={BTN_ACCENT} onClick={() => void handleAsignar()} type="button">
+                {etiquetas.length > 1 ? `Crear ${etiquetas.length} enlaces` : "Crear enlace"}
+              </button>
+            )}
+            {esEscala(instrumento) ? (
+              <button className={BTN_GHOST} onClick={() => setVista({ tipo: "aplicar", id: instrumento })} type="button">
+                <ClipboardPen className="h-4 w-4" />
+                Aplicarla yo ahora
+              </button>
+            ) : null}
             <button className={BTN_GHOST} onClick={() => setAsignando(false)} type="button">
               Cancelar
             </button>
@@ -697,7 +760,7 @@ export function EvaluacionesPaciente({ paciente }: { paciente: PacienteRow }) {
                       <>
                         Respondió: {r.respondienteNombre}
                         {r.respondienteRelacion ? ` (${r.respondienteRelacion})` : ""}
-                        {r.origen === "codigo" ? " · ingresado manualmente" : ""}
+                        {esFichaDelTerapeuta(r.datos) ? " · aplicada por el terapeuta" : r.origen === "codigo" ? " · ingresado manualmente" : ""}
                       </>
                     )}
                   </span>

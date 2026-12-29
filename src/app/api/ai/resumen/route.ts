@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { NextResponse } from "next/server";
+import { INSTRUMENTOS_PLAN } from "@/lib/clinica/plan-ia-catalogo";
 import { requireOwner } from "@/lib/server/auth";
 import { modeloIA, registrarError, registrarLlamada } from "@/lib/server/ia-log";
 
@@ -66,8 +67,12 @@ Reglas:
 - Basa todo en lo que dicen las notas; no inventes datos del paciente ni emitas diagnósticos.
 - Prefiere intervenciones y evaluaciones con respaldo empírico y explica brevemente por qué encajan con lo observado.
 - Son sugerencias para el criterio del psicólogo, que decide qué aplicar.
+- Evaluaciones: el sistema del psicólogo ya tiene listas las de abajo. Si una de ellas sirve, propón esa y escribe su nombre tal como aparece, una sola prueba por propuesta. Propón otra solo si ninguna mide lo que hace falta. No propongas pruebas comerciales (BDI-II, BAI, Conners, MMPI…) cuando una disponible mide lo mismo.
 - En "seguimiento" usa viñetas que empiecen con "- ".
-- No incluyas el nombre completo del paciente.`;
+- No incluyas el nombre completo del paciente.
+
+EVALUACIONES DISPONIBLES:
+${INSTRUMENTOS_PLAN.map((i) => `- ${i.nombre}: ${i.descripcion.slice(0, 260)}`).join("\n")}`;
 
 const SYSTEM_PROMPT = `Eres un asistente de un psicólogo clínico. A partir de las notas crudas que el psicólogo tomó durante una sesión de terapia, redactas la documentación clínica de la sesión.
 

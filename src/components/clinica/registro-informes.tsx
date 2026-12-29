@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { PacienteRow } from "@/lib/clinica/types";
 import { NOMBRES_MODULOS } from "@/lib/evaluaciones/eapi/calificacion";
 import { FORMA_MODULOS, MODULOS_EAPI, minutosEapi, modulosDeOpciones, preguntasEapi } from "@/lib/evaluaciones/eapi/codigo";
+import { ESCALA_IDS } from "@/lib/evaluaciones/escalas/catalogo";
 import type { EvaluacionRespuestaRow } from "@/lib/evaluaciones/evaluaciones";
 import { ETAPAS_FICHAS, FICHAS, type FichaId } from "@/lib/evaluaciones/fichas/catalogo";
 import { opcionesFicha } from "@/lib/evaluaciones/fichas/codigo";
@@ -11,6 +12,7 @@ import { fichasRespondidas, fichasSugeridas } from "@/lib/evaluaciones/fichas/su
 import { formaDeOpciones } from "@/lib/evaluaciones/jjr/codigo";
 import { InformeBBreve } from "./informe-b-breve";
 import { InformeEapi } from "./informe-eapi";
+import { InformeEscala } from "./informe-escala";
 import { InformeFicha } from "./informe-ficha";
 import { InformeJjr } from "./informe-jjr";
 import { InformeMcea } from "./informe-mcea";
@@ -26,6 +28,7 @@ import { InformeValores } from "./informe-valores";
 type PropsInforme = { actual: EvaluacionRespuestaRow; paciente: PacienteRow; respuestas: EvaluacionRespuestaRow[] };
 
 export const INFORMES: Record<string, (p: PropsInforme) => ReactNode> = {
+  ...Object.fromEntries(ESCALA_IDS.map((id) => [id, (p: PropsInforme) => <InformeEscala {...p} id={id} />])),
   "b-breve": (p) => <InformeBBreve {...p} />,
   eapi: (p) => <InformeEapi {...p} />,
   riasec: (p) => <InformeRiasec {...p} />,
