@@ -5,6 +5,9 @@ import { crearSesionEspacio, sesionEspacioValida } from "../src/lib/server/espac
 import { codigoNuevo, normalizarUrl } from "../src/lib/clinica/espacio.ts";
 import { mensajeEspacio } from "../src/lib/clinica/mensaje-paciente.ts";
 
+import { fechaPermitida, lineasResumen, metricasSueno, resumirRegistros, textosDeRegistro, validarRegistro } from "../src/lib/espacio/registros.ts";
+import { guardarRegistro } from "../src/lib/server/registros-paciente.ts";
+
 let ok = 0;
 const caso = (n, fn) => { fn(); ok++; console.log(`✔ ${n}`); };
 const t = "2027-01-01T00:00:00Z";
@@ -65,4 +68,97 @@ caso("el mensaje de WhatsApp lleva el enlace y avisa que el código va aparte", 
   assert.match(m, /código de 6 números que te doy aparte/);
   assert.match(mensajeEspacio("Ana Ficticia", "u", true, 9), /espacio de seguimiento de Ana/);
 });
+const sueno = (x) => ({ dormir: "23:00", latencia: 30, despertares: 2, despierto: 20, despertar: "06:30", levantarse: "07:00", calidad: 3, nota: "", ...x });
+caso("sueño: cruza la medianoche, calcula la eficiencia y detecta horas mal puestas", () => {
+  assert.deepEqual(metricasSueno(sueno()), { enCama: 480, dormido: 400, eficiencia: 83 });
+  assert.deepEqual(metricasSueno(sueno({ dormir: "01:00", latencia: 0, despierto: 0, despertar: "07:00" })), { enCama: 360, dormido: 360, eficiencia: 100 });
+  assert.ok(validarRegistro("sueno", sueno()).registro);
+  for (const [x, re] of [
+    [{ dormir: "11:00" }, /a\. m\./],
+    [{ levantarse: "06:00" }, /igual o posterior/],
+    [{ latencia: 400, despierto: 200 }, /suman más/],
+    [{ dormir: "" }, /tres horas/],
+    [{ despertares: undefined }, /escribe 0/],
+    [{ calidad: 9 }, /cómo dormiste/],
+  ]) assert.match(validarRegistro("sueno", sueno(x)).error, re);
+});
+caso("ánimo y pensamientos: lo obligatorio, los límites y sin campos de más", () => {
+  assert.deepEqual(validarRegistro("animo", { animo: 0, ansiedad: 10, nota: " x ", extra: 1 }).registro.datos, { animo: 0, ansiedad: 10, nota: "x" });
+  for (const d of [null, { animo: 5 }, { animo: 11, ansiedad: 1 }, { animo: "5", ansiedad: 1 }, { animo: 1.5, ansiedad: 1 }]) assert.ok(validarRegistro("animo", d).error);
+  assert.ok(validarRegistro("pensamiento", { situacion: "a", pensamiento: "b", emocion: "c" }).error);
+  const { datos } = validarRegistro("pensamiento", { situacion: "a", pensamiento: "b".repeat(9000), emocion: "c", intensidad: 0 }).registro;
+  assert.equal(datos.pensamiento.length, 2000);
+  assert.equal(datos.intensidadDespues, null);
+  assert.deepEqual(textosDeRegistro({ tipo: "sueno", datos: sueno({ nota: "n" }) }), ["n"]);
+});
+caso("solo hoy o ayer, en cualquier zona horaria", () => {
+  const ahora = Date.parse("2027-03-10T18:00:00Z");
+  for (const f of ["2027-03-10", "2027-03-09", "2027-03-11"]) assert.ok(fechaPermitida(f, ahora), f);
+  for (const f of ["2027-03-07", "2027-03-12", "2027-02-30", "hoy", null]) assert.ok(!fechaPermitida(f, ahora), String(f));
+});
+caso("resumen: 7 días frente a los 7 anteriores y sin comparar con pocos datos", () => {
+  const dia = (fecha, animo) => ({ id: fecha, fecha, tipo: "animo", datos: { animo, ansiedad: 5, nota: "" } });
+  const semana = ["04", "06", "10"].map((d) => dia(`2027-03-${d}`, 4));
+  const previa = ["01", "02", "03"].map((d) => dia(`2027-03-${d}`, 7));
+  assert.match(lineasResumen(resumirRegistros([...semana, ...previa], "2027-03-10"))[0], /^Ánimo 4\/10 \(semana anterior 7\) · ansiedad 5\/10 \(semana anterior 5\) · 3 de 7 días$/);
+  assert.match(lineasResumen(resumirRegistros([...semana, previa[0]], "2027-03-10"))[0], /^Ánimo 4\/10 · /);
+  assert.equal(resumirRegistros(previa, "2027-03-10"), null);
+});
+caso("al paciente solo le llegan sus registros activos y nunca las alertas", () => {
+  const registros = [
+    { id: "1", tipo: "animo", fecha: "2027-01-01", datos: { animo: 3, ansiedad: 4, nota: "", interno: "NOTA-SECRETA" }, alertas: ["NOTA-SECRETA"] },
+    { id: "2", tipo: "sueno", fecha: "2027-01-01", datos: sueno() },
+  ];
+  const e = armar({ registrosActivos: ["animo", "inventado"], registros });
+  assert.deepEqual(e.registros, { activos: ["animo"], recientes: [{ id: "1", tipo: "animo", fecha: "2027-01-01", datos: { animo: 3, ansiedad: 4, nota: "" } }] });
+  assert.deepEqual(armar({}).registros, { activos: [], recientes: [] });
+});
+
+// Base mínima en memoria con la unicidad real de la migración 087.
+const base = (registros) => {
+  const filas = [];
+  const admin = { from: (tabla) => {
+    const filtros = [];
+    let cambio = null;
+    const lista = () => (tabla.endsWith("espacios") ? [{ id: "esp", registros }] : filas).filter((r) => filtros.every(([k, v]) => r[k] === v));
+    const q = {
+      select: () => q,
+      eq: (k, v) => (filtros.push([k, v]), q),
+      update: (c) => ((cambio = c), q),
+      insert: async (r) => {
+        if (filas.some((f) => f.id === r.id || (r.tipo !== "pensamiento" && f.paciente_id === r.paciente_id && f.tipo === r.tipo && f.fecha === r.fecha))) return { error: { code: "23505" } };
+        filas.push({ atendido_at: null, ...r });
+        return { error: null };
+      },
+      maybeSingle: async () => ({ data: lista()[0] ?? null, error: null }),
+      then: (ok) => (lista().forEach((r) => Object.assign(r, cambio)), ok({ error: null })),
+    };
+    return q;
+  } };
+  return { admin, filas };
+};
+{
+  const esp = { id: "esp", paciente_id: "p1", created_by: "d", codigo: "1", activo: true };
+  const fecha = new Date().toISOString().slice(0, 10);
+  const uid = (n) => `00000000-0000-4000-8000-00000000000${n}`;
+  const { admin, filas } = base(["animo", "pensamiento"]);
+  const animo = (nota, id = 1) => guardarRegistro(admin, esp, { id: uid(id), tipo: "animo", fecha, datos: { animo: 2, ansiedad: 8, nota } });
+  assert.deepEqual(await animo("Hoy quiero morirme"), { riesgo: true, alertaNueva: true });
+  filas[0].atendido_at = "x";
+  assert.deepEqual(await animo("Mejor", 2), { riesgo: false, alertaNueva: false });
+  assert.equal(filas.length, 1);
+  assert.equal(filas[0].datos.nota, "Mejor");
+  assert.equal(filas[0].alertas.length, 1);
+  assert.equal(filas[0].atendido_at, "x");
+  assert.equal((await animo("Pienso en suicidarme", 3)).alertaNueva, true);
+  assert.equal(filas[0].atendido_at, null);
+  const pens = (id, e = esp) => guardarRegistro(admin, e, { id: uid(id), tipo: "pensamiento", fecha, datos: { situacion: "s", pensamiento: "p", emocion: "e", intensidad: 5 } });
+  await pens(4); await pens(4); await pens(5);
+  assert.equal(filas.length, 3);
+  assert.equal((await pens(4, { ...esp, paciente_id: "otro" })).status, 400);
+  assert.equal((await guardarRegistro(admin, esp, { id: uid(6), tipo: "sueno", fecha, datos: sueno() })).status, 409);
+  assert.equal((await guardarRegistro(admin, esp, { id: "x", tipo: "animo", fecha, datos: {} })).status, 400);
+  ok++;
+  console.log("✔ guardar: uno por día, reintentar no duplica, corregir no borra la alerta y no toca lo de otro paciente");
+}
 console.log(`\n${ok} pruebas correctas.`);

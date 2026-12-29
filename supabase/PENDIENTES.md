@@ -10,7 +10,7 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
   computadora y aprobar cada ventana de Supabase.
 
 ## Pendientes
-Ninguna por ahora.
+- `087_gestionesjj_paciente_registros.sql`: registros de ánimo, sueño y pensamientos en «Mi espacio». Sin ella el resto de «Mi espacio» funciona igual y el panel avisa que falta.
 
 ## Aplicadas
 | Migración | Fecha | Verificación |

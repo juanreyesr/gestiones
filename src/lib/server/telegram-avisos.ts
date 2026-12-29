@@ -165,3 +165,18 @@ export async function avisarEvaluacionRespondida(token: string, seguridad: numbe
     ].join("\n"),
   );
 }
+
+/** El paciente escribió en «Mi espacio» algo con posible señal de riesgo. Sin citar el texto: se lee en el expediente. */
+export async function avisarRiesgoEnRegistro(pacienteId: string) {
+  const admin = getSupabaseAdmin();
+  if (!isTelegramConfigured() || !admin) return;
+  const { data } = await admin.from("gestionesjj_pacientes").select("nombre").eq("id", pacienteId).maybeSingle();
+  const nombre = (data as { nombre: string } | null)?.nombre ?? "Un paciente";
+  await notificar(
+    "evaluaciones_respuestas",
+    [
+      `🚨 <b>${esc(nombre)}</b> escribió en su registro de «Mi espacio» algo con <b>posible señal de riesgo</b>. Lee el texto completo y valora contactarle.`,
+      "Está en su expediente (Clínica → Pacientes → Registros del paciente). Detección por palabras: puede ser una falsa alarma.",
+    ].join("\n"),
+  );
+}

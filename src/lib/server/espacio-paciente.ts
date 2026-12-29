@@ -1,14 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
-import { armarEspacio, type CitaEspacio, type FilaAsignacion, type FilaCompromiso, type FilaEvaluacion } from "@/lib/espacio/vista";
+import { armarEspacio, type CitaEspacio, type FilaAsignacion, type FilaCompromiso, type FilaEvaluacion, type FilaRegistro } from "@/lib/espacio/vista";
+import { fechaISO } from "@/lib/espacio/registros";
 import { leerCitaPublica, tokenCita } from "./cita-publica";
 import { COOKIE_ESPACIO, sesionEspacioValida } from "./espacio-sesion";
+import { esUuid, faltaRegistros, registrosActivos, type FilaEspacio } from "./registros-paciente";
 import { getSupabaseAdmin } from "./supabase-admin";
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export const esUuid = (v: unknown): v is string => typeof v === "string" && UUID_RE.test(v);
-
-export type FilaEspacio = { id: string; paciente_id: string; codigo: string; activo: boolean };
 
 type Acceso =
   | { estado: "invalido" | "cerrado" | "no_disponible"; admin?: undefined; espacio?: undefined }
@@ -21,7 +18,7 @@ export async function accesoEspacio(token: string): Promise<Acceso> {
   if (!admin) return { estado: "no_disponible" };
   const { data, error } = await admin
     .from("gestionesjj_paciente_espacios")
-    .select("id,paciente_id,codigo,activo")
+    .select("id,paciente_id,created_by,codigo,activo")
     .eq("token", token)
     .maybeSingle();
   // Sin la migración 086 la tabla no existe.
@@ -64,9 +61,24 @@ async function proximaCita(admin: SupabaseClient, pacienteId: string): Promise<C
   };
 }
 
+async function leerRegistros(admin: SupabaseClient, espacio: FilaEspacio) {
+  const { activos, error } = await registrosActivos(admin, espacio.id);
+  if (error) return faltaRegistros(error) ? { activos: [], filas: [] } : null;
+  if (!activos.length) return { activos, filas: [] };
+  const { data, error: e } = await admin
+    .from("gestionesjj_paciente_registros")
+    .select("id,tipo,fecha,datos")
+    .eq("paciente_id", espacio.paciente_id)
+    .gte("fecha", fechaISO(new Date(Date.now() - 14 * 86_400_000)))
+    .order("created_at", { ascending: false })
+    .limit(80);
+  return e ? null : { activos, filas: (data ?? []) as FilaRegistro[] };
+}
+
 /** null si algo no se pudo leer: mejor pedir que reintente que mostrar un espacio vacío. */
-export async function leerEspacio(admin: SupabaseClient, pacienteId: string) {
-  const [paciente, compromisos, evaluaciones, asignaciones, cita] = await Promise.all([
+export async function leerEspacio(admin: SupabaseClient, espacio: FilaEspacio) {
+  const pacienteId = espacio.paciente_id;
+  const [paciente, compromisos, evaluaciones, asignaciones, cita, registros] = await Promise.all([
     admin.from("gestionesjj_pacientes").select("nombre,es_menor").eq("id", pacienteId).maybeSingle(),
     admin
       .from("gestionesjj_compromisos")
@@ -87,9 +99,10 @@ export async function leerEspacio(admin: SupabaseClient, pacienteId: string) {
       .eq("paciente_id", pacienteId)
       .order("created_at", { ascending: false }),
     proximaCita(admin, pacienteId).catch(() => undefined),
+    leerRegistros(admin, espacio),
   ]);
   const fila = paciente.data as { nombre: string; es_menor: boolean | null } | null;
-  if (!fila || compromisos.error || evaluaciones.error || asignaciones.error || cita === undefined) return null;
+  if (!fila || compromisos.error || evaluaciones.error || asignaciones.error || cita === undefined || !registros) return null;
   return armarEspacio({
     nombre: fila.nombre,
     esMenor: fila.es_menor === true,
@@ -97,5 +110,7 @@ export async function leerEspacio(admin: SupabaseClient, pacienteId: string) {
     compromisos: (compromisos.data ?? []) as FilaCompromiso[],
     evaluaciones: (evaluaciones.data ?? []) as FilaEvaluacion[],
     asignaciones: (asignaciones.data ?? []) as FilaAsignacion[],
+    registrosActivos: registros.activos,
+    registros: registros.filas,
   });
 }
