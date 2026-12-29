@@ -10,7 +10,7 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
   computadora y aprobar cada ventana de Supabase.
 
 ## Pendientes
-- `087_gestionesjj_paciente_registros.sql`: registros de ánimo, sueño y pensamientos en «Mi espacio». Sin ella el resto de «Mi espacio» funciona igual y el panel avisa que falta.
+Ninguna por ahora.
 
 ## Aplicadas
 | Migración | Fecha | Verificación |
@@ -40,3 +40,4 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
 | `084_gestionesjj_terapia_pareja.sql` | 2026-12-28 | Aplicada por Claude con aprobación del propietario, después de publicar el código. 11 columnas nuevas; citas y solicitudes siguen con una sola FK a pacientes; `anon` solo ejecuta las dos RPC públicas; disparador activo; ninguna solicitud existente cambió; `/api/booking/info` en producción responde `parejaDisponible: true`. |
 | `085_gestionesjj_calendario_guardado_atomico.sql` | 2026-12-29 | Aplicada en SQL Editor con autorización del propietario; verificada la huella de la función, SECURITY INVOKER, ejecutable por authenticated y no por anon. RLS existente y cuatro políticas del propietario; no se modificaron fechas. |
 | `086_gestionesjj_espacio_paciente.sql` | 2026-12-29 | Aplicada por Claude con aprobación del propietario, después de publicar el código. Dos tablas con RLS activo y 4 políticas cada una, sin acceso de `anon`; `gestionesjj_espacio_entrar` solo ejecutable por `service_role`; los 78 compromisos (12 cumplidos) siguen intactos y ninguno quedó compartido. En producción, `/api/espacio/…` con un enlace inexistente responde «invalido» (antes «no_disponible»). |
+| `087_gestionesjj_paciente_registros.sql` | 2026-12-29 | Aplicada por Claude con aprobación del propietario, después de publicar el código (sin las líneas `drop … if exists`, que en la primera ejecución no hacen nada). Tabla con 10 columnas, RLS activo con 4 políticas del propietario y sin acceso de `anon`; 4 índices, un disparador y la columna `registros` en los espacios; 23 pacientes y 78 compromisos (12 cumplidos) intactos; el asesor de seguridad no reporta avisos sobre ella. |
