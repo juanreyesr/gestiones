@@ -283,11 +283,17 @@ const normalizar = (texto: string) => texto.toLowerCase().normalize("NFD").repla
 
 // El orden importa: lo más específico primero ("notas de parciales" no es "parciales").
 const PATRONES: [RegExp, TipoEventoAcademico[]][] = [
+  // Los nombres de trámites pueden mencionar «extraordinarias» o «notas»;
+  // reconocerlos antes de las evaluaciones y del ingreso de calificaciones.
+  [/asignaciones? especiales/, ["asignaciones_especiales"]],
+  [/asignaciones? internas|\brca\b|casos especiales/, ["asignaciones_internas"]],
+  [/\bcapp\b.*extraordinari|extraordinari.*\bcapp\b|proyecciones.*extraordinari|extraordinari.*proyecciones/, ["capp_extraordinarias"]],
+  [/paso de notas a historial/, ["capp"]],
+  [/\bcapp\b|proyecciones|historial/, ["capp", "capp_extraordinarias"]],
   [/notas?.{0,25}extraordinari|ingreso.{0,25}extraordinari/, ["notas_extraordinarias"]],
   [/notas?.{0,25}parcial|ingreso.{0,25}parcial/, ["notas_parciales"]],
   [/notas?.{0,25}(final|zona)|ingreso.{0,25}final/, ["notas_finales"]],
   [/ingreso de notas|subir notas|notas al sistema|\bnotas\b/, ["notas_parciales", "notas_finales", "notas_extraordinarias"]],
-  [/\bcapp\b|proyecciones|historial/, ["capp", "capp_extraordinarias"]],
   [/extraordinari|recuperaci/, ["extraordinarias"]],
   [/parcial/, ["parciales"]],
   [/finales|examen(es)? final|evaluacion(es)? final/, ["finales"]],
@@ -297,8 +303,6 @@ const PATRONES: [RegExp, TipoEventoAcademico[]][] = [
   [/pago.{0,20}matricula|pagar.{0,20}matricula/, ["pago_matricula"]],
   [/limpieza/, ["limpieza_matricula"]],
   [/retiro|cambio de asignaci/, ["cambio_asignaciones"]],
-  [/asignaciones? especiales/, ["asignaciones_especiales"]],
-  [/asignaciones? internas|\brca\b|casos especiales/, ["asignaciones_internas"]],
   [/grupos? en formacion/, ["grupos_formacion"]],
   [/asueto|feriado|fiestas? patronal|suspension de clases|no hay clases|hay clases/, ["asueto"]],
   [/\bclases\b/, ["inicio_clases"]],
@@ -420,6 +424,18 @@ export function textoTrimestre(eventos: EventoAcademico[], anio: number, numero:
     "",
     "Pregunta también: <i>¿cuándo son los parciales del segundo trimestre?</i>, <i>¿hay clases el 15/09?</i>",
   ].join("\n");
+}
+
+/** Misma resolución de argumentos que usa Telegram; no consulta servicios. */
+export function resolverComandoCalendario(eventos: EventoAcademico[], argumento: string, hoy: string): string {
+  const arg = argumento.trim();
+  const numero = arg.match(/^([123])(?:\s+(20\d{2}))?$/);
+  if (numero) {
+    const anio = numero[2] ? Number(numero[2]) : anioVigente(eventos, hoy);
+    return textoTrimestre(eventos, anio, Number(numero[1]) as Trimestre, hoy);
+  }
+  const pregunta = arg ? preguntaCalendarioAcademico(arg) : null;
+  return pregunta ? responderCalendario(eventos, pregunta, hoy) : textoProximos(eventos, hoy);
 }
 
 /** /calendario sin argumentos: lo que viene en los próximos 30 días y el trimestre en curso. */
