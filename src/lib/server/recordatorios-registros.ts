@@ -9,6 +9,9 @@ type Paciente = { id: string; nombre: string; telefono: string | null; pais: str
 const diaGuatemala = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Guatemala" }).format(new Date(iso));
 const diasEntre = (desde: string, hasta: string) => Math.round((Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86_400_000);
 
+/** Cabe en un mensaje de Telegram (4096). Los demás no se marcan: salen en el aviso de mañana. */
+const MAX_POR_AVISO = 15;
+
 /**
  * Pacientes activos que llevan sin anotar los días que eligió el terapeuta. La
  * cuenta empieza en lo último que anotó o en el último aviso, lo más reciente:
@@ -50,13 +53,14 @@ export async function avisoSinAnotar(admin: SupabaseClient, hoy: string) {
       return base && diasEntre(base, hoy) < e.recordar_dias ? null : { espacio: e, paciente, fecha };
     })
   );
-  const lista = pendientes.filter((p) => p !== null);
+  const todos = pendientes.filter((p) => p !== null);
+  const lista = todos.slice(0, MAX_POR_AVISO);
   if (!lista.length) return null;
 
   const lineas = lista.map(({ fecha, paciente }) => {
     const dias = fecha ? diasEntre(fecha, hoy) : 0;
     const cuando = fecha ? `${dias} ${dias === 1 ? "día" : "días"} sin anotar` : "aún no ha anotado nada";
-    return `• <b>${esc(paciente.nombre)}</b>: ${cuando}${paciente.whatsapp_recordatorios === false ? " (prefiere no recibir recordatorios)" : ""}`;
+    return `• <b>${esc(paciente.nombre.slice(0, 80))}</b>: ${cuando}${paciente.whatsapp_recordatorios === false ? " (prefiere no recibir recordatorios)" : ""}`;
   });
   const botones = lista.flatMap(({ espacio, paciente }): BotonInline[][] => {
     const url = appUrl(`/mi-espacio/${espacio.token}`);
@@ -64,7 +68,7 @@ export async function avisoSinAnotar(admin: SupabaseClient, hoy: string) {
     return [[{ text: `📲 Recordar a ${paciente.nombre}`.slice(0, 60), url: enlaceWhatsApp(paciente.telefono, mensajeRecordarEspacio(paciente.nombre, url, paciente.es_menor === true), paciente.pais) }]];
   });
   return {
-    texto: ["📝 <b>Sin anotar en «Mi espacio»</b>", ...lineas].join("\n"),
+    texto: ["📝 <b>Sin anotar en «Mi espacio»</b>", ...lineas, ...(todos.length > lista.length ? [`Y ${todos.length - lista.length} más, que verás mañana.`] : [])].join("\n"),
     botones,
     marcar: async () => {
       await admin

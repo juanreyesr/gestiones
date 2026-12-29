@@ -152,6 +152,7 @@ export function SelectorBiblioteca({
           <input aria-label="Buscar en la biblioteca" className="field" onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por título o tema" type="search" value={busqueda} />
           <ul className="grid max-h-80 gap-2 overflow-y-auto">
             {visibles.map((m) => {
+              // Solo orienta: dos materiales distintos pueden llamarse igual, así que nunca impide asignar.
               const yaLaTiene = asignaciones.some((a) => a.tipo === m.tipo && a.titulo === m.titulo);
               return (
                 <li className="flex items-start justify-between gap-3 border border-white/10 bg-white/4 p-2.5" key={m.id}>
@@ -159,13 +160,12 @@ export function SelectorBiblioteca({
                     <span className="block break-words text-sm font-semibold text-slate-100">{m.titulo}</span>
                     <span className="text-xs text-slate-400">{[m.tema, TIPOS_MATERIAL.find((t) => t.id === m.tipo)?.nombre].filter(Boolean).join(" · ")}</span>
                   </span>
-                  {yaLaTiene ? (
-                    <span className="shrink-0 py-1.5 text-xs font-semibold text-emerald-300">Asignado</span>
-                  ) : (
-                    <button aria-label={`Asignar: ${m.titulo}`} className={`${BTN_GHOST} shrink-0 !px-2.5 !py-1.5 text-xs`} disabled={ocupado !== ""} onClick={() => void asignar(m)} type="button">
-                      {ocupado === m.id ? "Asignando…" : "Asignar"}
+                  <span className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                    {yaLaTiene ? <span className="text-xs font-semibold text-emerald-300">Asignado</span> : null}
+                    <button aria-label={`Asignar${yaLaTiene ? " de nuevo" : ""}: ${m.titulo}`} className={`${BTN_GHOST} !px-2.5 !py-1.5 text-xs`} disabled={ocupado !== ""} onClick={() => void asignar(m)} type="button">
+                      {ocupado === m.id ? "Asignando…" : yaLaTiene ? "De nuevo" : "Asignar"}
                     </button>
-                  )}
+                  </span>
                 </li>
               );
             })}

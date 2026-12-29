@@ -112,6 +112,18 @@ await caso("aviso sin anotar: respeta los días, no se repite y solo donde se ac
   await aviso.marcar();
   assert.equal(await avisoSinAnotar(admin, new Intl.DateTimeFormat("en-CA", { timeZone: "America/Guatemala" }).format(new Date())), null);
 });
+await caso("aviso sin anotar: con muchos pacientes cabe en un mensaje y los que no salen quedan para el siguiente", async () => {
+  const ids = Array.from({ length: 40 }, (_, i) => `n${i}`);
+  const admin = base({ gestionesjj_pacientes: ids.map((id) => pac(id, { nombre: "Nombre Larguísimo ".repeat(8) })), gestionesjj_paciente_espacios: ids.map((id, i) => esp(i, id, { recordado_at: "2026-01-01T18:00:00Z" })), gestionesjj_paciente_registros: [] });
+  const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Guatemala" }).format(new Date());
+  for (const [quedan, salen] of [[25, 15], [10, 15], [0, 10]]) {
+    const aviso = await avisoSinAnotar(admin, hoy);
+    assert.ok(aviso.texto.length < 4000);
+    assert.equal(aviso.botones.length, salen);
+    assert.equal(/Y (\d+) más/.exec(aviso.texto)?.[1] ?? "0", String(quedan));
+    await aviso.marcar();
+  }
+});
 await caso("aviso sin anotar: sin la migración o si no se pudo leer, no dice nada", async () => {
   assert.equal(await avisoSinAnotar(base({}, { gestionesjj_paciente_espacios: "42703" }), "2027-01-10"), null);
   const datos = { gestionesjj_pacientes: [pac("a")], gestionesjj_paciente_espacios: [esp(1, "a")] };
