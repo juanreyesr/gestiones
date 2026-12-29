@@ -74,6 +74,7 @@ export async function fetchSolicitudes() {
 
   const filas = (data ?? []) as unknown as RawSolicitud[];
   const parejas = await leerParejasDeSolicitudes(supabase, filas.filter((f) => f.estado === "pendiente").map((f) => f.id));
+  if (parejas.lecturaIncompleta) return { pendientes: [] as SolicitudRow[], historial: [] as SolicitudRow[], error: "No se pudo verificar las solicitudes de pareja. Reintenta antes de aprobar." };
   const rows = filas.map((fila) => ({ ...mapSolicitud(fila), pareja: parejas.get(fila.id) ?? null }));
   const pendientes = rows.filter((row) => row.estado === "pendiente");
   const historial = rows

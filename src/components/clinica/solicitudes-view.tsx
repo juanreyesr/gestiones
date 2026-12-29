@@ -7,8 +7,8 @@ import { formatoFechaHora, formatoHora } from "@/lib/clinica/slots";
 import { aprobarSolicitud, fetchSolicitudes, rechazarSolicitud, type ParejaAlAprobar } from "@/lib/clinica/solicitudes";
 import type { PacienteRow, SolicitudRow } from "@/lib/clinica/types";
 import { coincideBusqueda } from "@/lib/clinica/buscar-paciente";
-import { buscarCoincidencia } from "@/lib/clinica/coincidencias";
-import { coincidenciasPareja, leerParejaVinculada, mismoPrimerNombre } from "@/lib/clinica/pareja";
+import { buscarCoincidencia, normalizarNombre } from "@/lib/clinica/coincidencias";
+import { coincidenciasPareja, leerParejaVinculada, enlaceParejaCompatible, leerIdentidadesPareja, type PacienteIdentidad } from "@/lib/clinica/pareja";
 import { getSupabaseClient } from "@/lib/supabase";
 import { fetchCoordenadasConsultorio, fetchDisponibilidad } from "@/lib/clinica/disponibilidad";
 import { enlaceWhatsApp } from "@/lib/clinica/recordatorio";
@@ -27,7 +27,7 @@ function SelectorPaciente({
   /** El otro integrante de la pareja: no puede ser la misma persona. */
   excluirId?: string;
   onChange: (id: string) => void;
-  pacientes: PacienteRow[];
+  pacientes: PacienteIdentidad[];
   value: string;
 }) {
   const [busqueda, setBusqueda] = useState("");
@@ -78,7 +78,7 @@ function AvisoPareja({ solicitud }: { solicitud: SolicitudRow }) {
   );
 }
 
-function AprobarModal({
+function AprobarModalVerificado({
   onAprobada,
   onClose,
   pacientes,
@@ -86,17 +86,17 @@ function AprobarModal({
 }: {
   onAprobada: (reactivado: string | null) => void;
   onClose: () => void;
-  pacientes: PacienteRow[];
+  pacientes: PacienteIdentidad[];
   solicitud: SolicitudRow;
 }) {
   // Si ya hay un paciente con el mismo telefono, correo o nombre, se propone vincularlo.
   const parejaSol = solicitud.pareja ?? null;
   const juntos = parejaSol?.modo === "juntos";
   const [sugerida] = useState(() =>
-    parejaSol ? coincidenciasPareja(pacientes, solicitud, parejaSol) : { solicitante: buscarCoincidencia(pacientes, solicitud), pareja: null }
+    parejaSol ? coincidenciasPareja(pacientes, solicitud, parejaSol) : { solicitante: buscarCoincidencia(pacientes, solicitud), pareja: null, revisarSolicitante: false, revisarPareja: false }
   );
   const coincidencia = sugerida.solicitante;
-  const [modo, setModo] = useState<"nuevo" | "existente">(solicitud.yaEsPaciente || coincidencia ? "existente" : "nuevo");
+  const [modo, setModo] = useState<"nuevo" | "existente" | null>(sugerida.revisarSolicitante ? null : solicitud.yaEsPaciente || coincidencia ? "existente" : "nuevo");
   const [pacienteId, setPacienteId] = useState(coincidencia?.paciente.id ?? "");
   // null: aún no la tocó el terapeuta, vale la sugerencia (la pareja ya enlazada tiene prioridad).
   const [modoParejaElegido, setModoPareja] = useState<"nuevo" | "existente" | "solo-nombre" | null>(null);
@@ -119,19 +119,29 @@ function AprobarModal({
   }, [juntos, solicitanteId]);
 
   const enlazada =
-    parejaSol && vinculada?.de === solicitanteId && mismoPrimerNombre(vinculada.nombre, parejaSol.nombre) ? vinculada : null;
+    parejaSol && vinculada?.de === solicitanteId && enlaceParejaCompatible(pacientes, vinculada, parejaSol.nombre, solicitanteId) &&
+      (sugerida.pareja?.paciente.id === vinculada.id ||
+        (!sugerida.pareja && normalizarNombre(parejaSol.nombre).split(" ").length === 1)) ? vinculada : null;
   const sugeridaId = enlazada?.id ?? sugerida.pareja?.paciente.id ?? "";
   const parejaId = parejaElegida ?? (sugeridaId === solicitanteId ? "" : sugeridaId);
-  const modoPareja = modoParejaElegido ?? (parejaId ? "existente" : "nuevo");
+  const modoPareja = modoParejaElegido ?? (sugerida.revisarPareja && !enlazada ? null : parejaId ? "existente" : "nuevo");
 
   const handleAprobar = async () => {
     if (saving) return;
+    if (!modo) {
+      setError("Confirma quién solicitó la cita: selecciona su expediente o elige crear uno nuevo.");
+      return;
+    }
     if (modo === "existente" && !pacienteId) {
       setError("Selecciona el paciente a vincular.");
       return;
     }
     let pareja: ParejaAlAprobar | null = null;
     if (juntos) {
+      if (!modoPareja) {
+        setError("Confirma la identidad de la pareja antes de aprobar.");
+        return;
+      }
       if (modoPareja === "existente" && (!parejaId || parejaId === solicitanteId)) {
         setError("Selecciona el expediente de la pareja (debe ser otra persona).");
         return;
@@ -178,6 +188,7 @@ function AprobarModal({
             </div>
           ) : null}
 
+          {sugerida.revisarSolicitante ? <p className="mt-3 text-sm text-amber-200">No se pudo identificar a quien solicitó la cita con seguridad. Confirma su expediente o elige crear uno nuevo.</p> : null}
           <div className="mt-4 grid gap-2">
             <label className="flex cursor-pointer items-start gap-2.5 border border-white/10 bg-white/4 p-3 transition hover:border-emerald-300/40">
               <input
@@ -221,6 +232,7 @@ function AprobarModal({
               <AvisoPareja solicitud={solicitud} />
               {juntos ? (
                 <>
+                  {sugerida.revisarPareja && !enlazada ? <p className="text-sm text-amber-200">Confirma la identidad de la pareja antes de aprobar.</p> : null}
                   {(
                     [
                       ["existente", `${parejaSol.nombre} ya es paciente`, "La sesión también quedará en su expediente."],
@@ -275,6 +287,40 @@ function AprobarModal({
   );
 }
 
+/** En pareja no se utiliza como evidencia una lista anterior o parcial del panel. */
+function AprobarModal(props: Parameters<typeof AprobarModalVerificado>[0]) {
+  const { solicitud, onClose } = props;
+  const [intento, setIntento] = useState(0);
+  const [verificada, setVerificada] = useState<{ intento: number; pacientes: PacienteIdentidad[] | null } | null>(null);
+  useEffect(() => {
+    if (!solicitud.pareja) return;
+    let vigente = true;
+    const client = getSupabaseClient();
+    void (client ? leerIdentidadesPareja(client) : Promise.resolve(null)).then((pacientes) => {
+      if (vigente) setVerificada({ intento, pacientes });
+    });
+    return () => { vigente = false; };
+  }, [solicitud.pareja, intento]);
+  if (!solicitud.pareja) return <AprobarModalVerificado {...props} />;
+  if (verificada?.intento === intento && verificada.pacientes) {
+    return <AprobarModalVerificado {...props} pacientes={verificada.pacientes} />;
+  }
+  const fallo = verificada?.intento === intento && !verificada.pacientes;
+  return (
+    <ModalPortal>
+      <div className="clinica-scope fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <div className="w-full max-w-md border border-white/10 bg-slate-950 p-5" role="status">
+          <p className="text-sm text-amber-200">{fallo ? "No se pudo verificar la lista completa de pacientes. Reintenta antes de aprobar." : "Verificando las identidades de la pareja…"}</p>
+          <div className="mt-4 flex justify-end gap-3">
+            <button className={BTN_GHOST} onClick={onClose} type="button">Cancelar</button>
+            {fallo ? <button className={BTN_ACCENT} onClick={() => setIntento((n) => n + 1)} type="button">Reintentar</button> : null}
+          </div>
+        </div>
+      </div>
+    </ModalPortal>
+  );
+}
+
 export function SolicitudesView({
   onCambio,
   pacientes,
@@ -310,6 +356,8 @@ export function SolicitudesView({
     setLoading(false);
     if (err) {
       setError(err);
+      setPendientes([]);
+      setAprobando(null);
       return;
     }
     setError("");
@@ -502,6 +550,7 @@ export function SolicitudesView({
 
       {aprobando ? (
         <AprobarModal
+          key={aprobando.id}
           onAprobada={(reactivado) => {
             setAprobando(null);
             setAviso(reactivado ?? "");

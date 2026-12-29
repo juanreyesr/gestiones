@@ -56,6 +56,17 @@ export async function pacientesComparables(admin: SupabaseClient): Promise<Pacie
   return (data ?? []) as PacienteComparable[];
 }
 
+/** Para autorizar identidades de pareja, no confundir una lectura parcial con lista vacía. */
+export async function pacientesComparablesVerificados(admin: SupabaseClient): Promise<PacienteComparable[] | null> {
+  try {
+    const { data, error, count } = await admin.from("gestionesjj_pacientes")
+      .select("id,nombre,telefono,email,pais", { count: "exact" }).limit(5000);
+    return !error && Array.isArray(data) && count === data.length ? data as PacienteComparable[] : null;
+  } catch {
+    return null;
+  }
+}
+
 // ============================================================
 // Texto y botones (Telegram)
 // ============================================================
