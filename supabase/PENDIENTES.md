@@ -10,7 +10,7 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
   computadora y aprobar cada ventana de Supabase.
 
 ## Pendientes
-- `088_gestionesjj_espacio_etapa3.sql`: metas compartidas, aviso «sin anotar» y biblioteca de materiales («Mi espacio», etapa 3). Requiere la 071, la 086 y la 087 (ya aplicadas). Sin ella todo lo demás funciona y esas secciones avisan que falta.
+Ninguna por ahora.
 
 ## Aplicadas
 | Migración | Fecha | Verificación |
@@ -41,3 +41,4 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
 | `085_gestionesjj_calendario_guardado_atomico.sql` | 2026-12-29 | Aplicada en SQL Editor con autorización del propietario; verificada la huella de la función, SECURITY INVOKER, ejecutable por authenticated y no por anon. RLS existente y cuatro políticas del propietario; no se modificaron fechas. |
 | `086_gestionesjj_espacio_paciente.sql` | 2026-12-29 | Aplicada por Claude con aprobación del propietario, después de publicar el código. Dos tablas con RLS activo y 4 políticas cada una, sin acceso de `anon`; `gestionesjj_espacio_entrar` solo ejecutable por `service_role`; los 78 compromisos (12 cumplidos) siguen intactos y ninguno quedó compartido. En producción, `/api/espacio/…` con un enlace inexistente responde «invalido» (antes «no_disponible»). |
 | `087_gestionesjj_paciente_registros.sql` | 2026-12-29 | Aplicada por Claude con aprobación del propietario, después de publicar el código (sin las líneas `drop … if exists`, que en la primera ejecución no hacen nada). Tabla con 10 columnas, RLS activo con 4 políticas del propietario y sin acceso de `anon`; 4 índices, un disparador y la columna `registros` en los espacios; 23 pacientes y 78 compromisos (12 cumplidos) intactos; el asesor de seguridad no reporta avisos sobre ella. |
+| `088_gestionesjj_espacio_etapa3.sql` | 2026-12-29 | Aplicada por Claude con aprobación del propietario. `gestionesjj_meta_autoevaluaciones` (8 columnas) y `gestionesjj_materiales` (14 columnas) con RLS activo, 4 políticas del propietario y un disparador cada una, sin acceso de `anon`; columnas `compartida_at`, `recordar_dias` y `recordado_at` creadas; 23 pacientes y 5 metas intactos, ninguna meta quedó compartida; el asesor de seguridad no reporta avisos sobre las tablas nuevas. |
