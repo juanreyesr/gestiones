@@ -15,6 +15,7 @@ import {
   type Registro,
   type TipoRegistro,
 } from "@/lib/espacio/registros";
+import { RecordatorioDiario } from "./recordatorio";
 
 const BOTON = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition disabled:opacity-60";
 const VERDE = `${BOTON} bg-emerald-700 text-white hover:bg-emerald-800`;
@@ -43,7 +44,7 @@ function Campo({ ayuda, children, etiqueta }: { ayuda?: string; children: ReactN
 }
 
 /** Números para tocar. Sin valor inicial: una respuesta ya marcada influye en lo que se contesta. */
-function Escala({ etiqueta, extremos, onChange, valor }: { etiqueta: string; extremos: [string, string]; onChange: (n: number) => void; valor: number | null }) {
+export function Escala({ etiqueta, extremos, onChange, valor }: { etiqueta: string; extremos: [string, string]; onChange: (n: number) => void; valor: number | null }) {
   return (
     <fieldset className="grid gap-1.5">
       <legend className="mb-1.5 text-sm font-medium text-slate-800">{etiqueta}</legend>
@@ -211,7 +212,7 @@ const resumen = (r: Registro) =>
       : r.datos.pensamiento;
 
 /** Registros que activó el terapeuta. Lo escrito vive solo en la página hasta guardarlo. */
-export function RegistrosEspacio({ activos, crisis, guardar, onGuardado, recientes }: { activos: TipoRegistro[]; crisis: readonly string[]; guardar: Guardar; onGuardado: () => void; recientes: Registro[] }) {
+export function RegistrosEspacio({ activos, base, crisis, guardar, onGuardado, recientes }: { activos: TipoRegistro[]; base: string; crisis: readonly string[]; guardar: Guardar; onGuardado: () => void; recientes: Registro[] }) {
   const [abierto, setAbierto] = useState<TipoRegistro | null>(null);
   const [mensaje, setMensaje] = useState<"" | "listo" | "apoyo">("");
   const apoyo = useRef<HTMLDivElement>(null);
@@ -300,6 +301,7 @@ export function RegistrosEspacio({ activos, crisis, guardar, onGuardado, recient
           </ul>
         </details>
       ) : null}
+      <RecordatorioDiario base={base} />
       <p className="mt-3 text-xs text-slate-500">Lo lee tu psicólogo para preparar la sesión, no en el momento.</p>
     </section>
   );

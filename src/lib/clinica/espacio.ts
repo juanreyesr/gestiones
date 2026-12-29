@@ -1,6 +1,7 @@
 /** «Mi espacio» desde el panel del terapeuta (migración 086; RLS solo del propietario). */
 import { getSupabaseClient } from "@/lib/supabase";
-import { faltaMigracion } from "./documentos";
+import { esFaltaMigracion } from "./documentos";
+import { FALTA_MIGRACION_088 } from "./metas-compartidas";
 
 export const FALTA_MIGRACION_ESPACIO =
   "Para activar el espacio del paciente falta aplicar la migración 086 en Supabase (está en supabase/PENDIENTES.md). Lo demás funciona igual.";
@@ -23,8 +24,7 @@ const COLUMNAS_ESPACIO = "id,token,codigo,activo,ultimo_acceso_at";
 const COLUMNAS_ASIGNACION = "id,tipo,titulo,documento_id,visto_at,completado_at,created_at";
 
 /** Las columnas nuevas de compromisos también dependen de la migración. */
-const mensajeDe = (error: { code?: string; message: string }) =>
-  error.code === "42703" || error.code === "PGRST204" || faltaMigracion(`${error.code} ${error.message}`) ? FALTA_MIGRACION_ESPACIO : NO_GUARDADO;
+const mensajeDe = (error: { code?: string; message: string }) => (esFaltaMigracion(error) ? FALTA_MIGRACION_ESPACIO : NO_GUARDADO);
 
 export function codigoNuevo() {
   // Se descartan los valores del final para que todos los códigos sean igual de probables.
@@ -120,4 +120,32 @@ export function normalizarUrl(texto: string) {
   } catch {
     return null;
   }
+}
+
+/** Cada cuántos días sin anotar avisar al terapeuta y qué fue lo último que anotó el paciente (migración 088). */
+export async function fetchRecordatorio(espacioId: string, pacienteId: string) {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { dias: null as number | null, ultimo: null as string | null, falta: false, error: SIN_SUPABASE };
+  const [espacio, registro] = await Promise.all([
+    supabase.from("gestionesjj_paciente_espacios").select("recordar_dias").eq("id", espacioId).maybeSingle(),
+    supabase.from("gestionesjj_paciente_registros").select("fecha").eq("paciente_id", pacienteId).order("fecha", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  const error = espacio.error ?? registro.error;
+  return {
+    dias: (espacio.data as { recordar_dias: number | null } | null)?.recordar_dias ?? null,
+    ultimo: (registro.data as { fecha: string } | null)?.fecha ?? null,
+    falta: Boolean(error && esFaltaMigracion(error)),
+    error: error && !esFaltaMigracion(error) ? "No se pudo leer el recordatorio. Revisa tu conexión." : null,
+  };
+}
+
+/** Cambiar los días (o enviar un recordatorio a mano) reinicia la cuenta. */
+export async function guardarRecordatorio(espacioId: string, cambios: { recordar_dias?: number | null }) {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { error: SIN_SUPABASE };
+  const { error } = await supabase
+    .from("gestionesjj_paciente_espacios")
+    .update({ ...cambios, recordado_at: new Date().toISOString() })
+    .eq("id", espacioId);
+  return { error: error ? (esFaltaMigracion(error) ? FALTA_MIGRACION_088 : NO_GUARDADO) : null };
 }

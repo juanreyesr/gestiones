@@ -15,6 +15,7 @@ const synthetic = new Map([
   ["@/lib/server/cumpleanos-estudiantes", "export const avisoCumpleanosEstudiantesSemana = async () => null, diaSemana = () => 2;"],
   ["@/lib/server/cumpleanos-pacientes", "export const avisoCumpleanosPacientes = async () => null;"],
   ["@/lib/server/datos-pendientes", "export const avisosDatosPendientesManana = async () => [];"],
+  ["@/lib/server/recordatorios-registros", "export const avisoSinAnotar = async () => null;"],
   ["@/lib/calendario-academico", "export const avisoCalendarioAcademico = () => null, resumenSemanalCalendario = () => null;"],
   ["@/lib/server/calendario-academico", "export const cargarEventosAcademicos = async () => [];"],
 ]);

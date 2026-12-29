@@ -3,6 +3,7 @@
  * por campo para que nunca salgan notas, puntuaciones ni nada no compartido.
  */
 import { instrumentoPorId } from "@/lib/evaluaciones/instrumentos";
+import { ordenarValoraciones, type Valoracion } from "./metas";
 import { esTipoRegistro, validarRegistro, type Registro, type TipoRegistro } from "./registros";
 
 export type TareaEspacio = { id: string; texto: string; hecha: boolean };
@@ -17,11 +18,14 @@ export type AsignacionEspacio = {
   vista: boolean;
   completada: boolean;
 };
+/** Las valoraciones son las del propio paciente: las del terapeuta no salen. */
+export type MetaEspacio = { id: string; texto: string; plazo: string | null; lograda: boolean; valoraciones: Valoracion[] };
 export type CitaEspacio = { fecha: string; hora: string; modalidad: string | null; direccion: string | null; mapsUrl: string | null; enlace: string | null };
 export type Espacio = {
   nombre: string;
   cita: CitaEspacio | null;
   tareas: TareaEspacio[];
+  metas: MetaEspacio[];
   evaluaciones: EvaluacionEspacio[];
   asignaciones: AsignacionEspacio[];
   /** Los que activó el terapeuta y lo que el propio paciente anotó hace poco (sin las alertas). */
@@ -29,6 +33,8 @@ export type Espacio = {
 };
 
 export type FilaRegistro = { id: string; tipo: string; fecha: string; datos: unknown };
+export type FilaMeta = { id: string; meta: string; plazo: string | null; estado: string; compartida_at: string | null };
+export type FilaValoracion = Valoracion & { meta_id: string };
 export type FilaCompromiso = {
   id: string;
   descripcion: string;
@@ -54,6 +60,9 @@ export type FilaAsignacion = {
 export const tareaVisible = (c: Pick<FilaCompromiso, "compartido_at" | "cumplido" | "no_aplica_at">) =>
   Boolean(c.compartido_at) && !c.cumplido && !c.no_aplica_at;
 
+/** Pausadas y descartadas dejan de verse, aunque se hubieran compartido. */
+export const metaVisible = (m: Pick<FilaMeta, "compartida_at" | "estado">) => Boolean(m.compartida_at) && (m.estado === "activa" || m.estado === "lograda");
+
 /** Las de cuidadores solo aparecen si el paciente es menor: ahí el espacio lo usan sus padres. */
 export function evaluacionVisible(e: Pick<FilaEvaluacion, "instrumento" | "estado">, esMenor: boolean) {
   const instrumento = instrumentoPorId(e.instrumento);
@@ -69,6 +78,8 @@ export function armarEspacio(datos: {
   compromisos: FilaCompromiso[];
   evaluaciones: FilaEvaluacion[];
   asignaciones: FilaAsignacion[];
+  metas?: FilaMeta[];
+  valoraciones?: FilaValoracion[];
   registrosActivos?: string[];
   registros?: FilaRegistro[];
 }): Espacio {
@@ -77,6 +88,13 @@ export function armarEspacio(datos: {
     nombre: datos.nombre.trim().split(/\s+/)[0] ?? "",
     cita: datos.cita,
     tareas: datos.compromisos.filter(tareaVisible).map((c) => ({ id: c.id, texto: c.descripcion, hecha: Boolean(c.paciente_hecho_at) })),
+    metas: (datos.metas ?? []).filter(metaVisible).map((m) => ({
+      id: m.id,
+      texto: m.meta,
+      plazo: m.plazo,
+      lograda: m.estado === "lograda",
+      valoraciones: ordenarValoraciones((datos.valoraciones ?? []).filter((v) => v.meta_id === m.id).map((v) => ({ fecha: v.fecha, puntuacion: v.puntuacion }))).slice(-10),
+    })),
     evaluaciones: datos.evaluaciones
       .filter((e) => evaluacionVisible(e, datos.esMenor))
       .map((e) => ({

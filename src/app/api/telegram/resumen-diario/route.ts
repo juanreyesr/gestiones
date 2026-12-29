@@ -8,6 +8,7 @@ import { construirResumenDiario } from "@/lib/server/telegram-bot";
 import { getSupabaseAdmin } from "@/lib/server/supabase-admin";
 import { avisoCalendarioAcademico, resumenSemanalCalendario } from "@/lib/calendario-academico";
 import { cargarEventosAcademicos } from "@/lib/server/calendario-academico";
+import { avisoSinAnotar } from "@/lib/server/recordatorios-registros";
 import { marcarPacientesInactivos, textoInactivados } from "@/lib/server/pacientes-inactivos";
 
 export const runtime = "nodejs";
@@ -111,6 +112,18 @@ export async function GET(request: Request) {
     for (const aviso of await avisosDatosPendientesManana(admin)) {
       const res = await enviarMensaje(config.chatId, aviso.texto, { botones: aviso.botones });
       if (res.ok && !enviados.includes("datos_pendientes")) enviados.push("datos_pendientes");
+    }
+  }
+
+  // Pacientes que llevan varios días sin anotar en «Mi espacio», donde el terapeuta lo activó.
+  if (config.preferencias.registros_sin_anotar) {
+    const aviso = await avisoSinAnotar(admin, hoy);
+    if (aviso) {
+      const res = await enviarMensaje(config.chatId, aviso.texto, { botones: aviso.botones });
+      if (res.ok) {
+        await aviso.marcar();
+        enviados.push("registros_sin_anotar");
+      }
     }
   }
 

@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { FALTA_MIGRACION_REGISTROS, fetchRegistrosActivos, guardarRegistrosActivos, NOMBRE_REGISTRO } from "@/lib/clinica/registros";
+import type { PacienteRow } from "@/lib/clinica/types";
 import { TIPOS_REGISTRO, type TipoRegistro } from "@/lib/espacio/registros";
+import { RecordarAnotar } from "./recordar-anotar";
 
 /** Qué registros llena el paciente en su espacio. Ninguno se activa solo. */
-export function RegistrosActivos({ espacioId, esMenor }: { espacioId: string; esMenor: boolean }) {
+export function RegistrosActivos({ enlace, espacioId, paciente }: { enlace: string; espacioId: string; paciente: PacienteRow }) {
   const [activos, setActivos] = useState<TipoRegistro[] | null>(null);
   const [falta, setFalta] = useState(false);
   const [error, setError] = useState("");
@@ -54,8 +56,9 @@ export function RegistrosActivos({ espacioId, esMenor }: { espacioId: string; es
       </ul>
       <p className="text-xs leading-5 text-slate-400">
         Activa solo los que vayan a revisar en sesión. Lo anotado aparece en «Registros del paciente» y se conserva si lo desactivas.
-        {esMenor ? " Es menor: acuerda quién lo llena, porque el enlace lo usan sus padres o tutores." : ""}
+        {paciente.esMenor ? " Es menor: acuerda quién lo llena, porque el enlace lo usan sus padres o tutores." : ""}
       </p>
+      {activos?.length ? <RecordarAnotar enlace={enlace} espacioId={espacioId} paciente={paciente} /> : null}
     </div>
   );
 }

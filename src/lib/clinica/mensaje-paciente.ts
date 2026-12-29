@@ -116,3 +116,15 @@ export function mensajeEspacio(nombre: string, url: string, esMenor: boolean, ho
     "Para entrar necesitas un código de 6 números que te doy aparte. Guarda este enlace, siempre será el mismo.",
   ].join("\n\n");
 }
+
+/** Recordatorio para anotar en «Mi espacio»: sin decir qué anota, por si alguien más ve el teléfono. */
+export function mensajeRecordarEspacio(nombre: string, url: string, esMenor: boolean) {
+  const primerNombre = primerNombreDe(nombre);
+  return [
+    esMenor
+      ? `Hola. Te recuerdo entrar al espacio de seguimiento de ${primerNombre || "tu hijo o hija"} cuando tengas un momento:`
+      : `Hola${primerNombre ? `, ${primerNombre}` : ""}. Te recuerdo entrar a tu espacio personal cuando tengas un momento:`,
+    url,
+    "Toma un par de minutos. Si estos días no pudiste, no pasa nada: puedes empezar hoy. Saludos.",
+  ].join("\n\n");
+}

@@ -25,7 +25,7 @@
     "test:seguimientos": "node --experimental-strip-types --no-warnings --import ./scripts/ts-resolver.mjs scripts/probar-seguimientos.mjs",
     "test:clinica": "node --experimental-strip-types --no-warnings --import ./scripts/ts-resolver.mjs scripts/probar-clinica-flujo.mjs",
     "test:escalas": "node --experimental-strip-types --no-warnings --import ./scripts/ts-resolver.mjs scripts/probar-escalas.mjs",
-    "test:espacio": "node --experimental-strip-types --no-warnings --import ./scripts/ts-resolver.mjs scripts/probar-espacio.mjs",
+    "test:espacio": "node --experimental-strip-types --no-warnings --import ./scripts/ts-resolver.mjs scripts/probar-espacio.mjs && node --experimental-strip-types --no-warnings --import ./scripts/ts-resolver.mjs scripts/probar-espacio-metas.mjs",
     "test:pareja": "node --experimental-strip-types --no-warnings --import ./scripts/ts-resolver.mjs scripts/probar-pareja.mjs"
   },
   "dependencies": {

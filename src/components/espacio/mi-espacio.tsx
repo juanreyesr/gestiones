@@ -1,8 +1,9 @@
 "use client";
 
-import { BookOpen, CalendarDays, Check, ClipboardList, ExternalLink, FileText, HeartPulse, LifeBuoy, LogOut } from "lucide-react";
+import { BookOpen, CalendarDays, Check, ClipboardList, ExternalLink, FileText, HeartPulse, LifeBuoy, LogOut, Target } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { AsignacionEspacio, Espacio } from "@/lib/espacio/vista";
+import { MetasEspacio } from "./metas";
 import { RegistrosEspacio } from "./registros";
 
 type Estado = "cargando" | "ok" | "codigo" | "invalido" | "cerrado" | "no_disponible" | "error";
@@ -205,8 +206,23 @@ export function MiEspacio({ crisis, token }: { crisis: readonly string[]; token:
     }
   };
 
+  const valorarMeta = async (cuerpo: { id: string; fecha: string; valor: number }) => {
+    try {
+      const res = await enviar({ accion: "meta", ...cuerpo });
+      if (res.status === 401) {
+        void cargar();
+        return "Tu sesión se cerró. Entra otra vez con tu código.";
+      }
+      if (!res.ok) return ((await res.json().catch(() => ({}))) as { error?: string }).error ?? "No se pudo guardar. Inténtalo de nuevo.";
+      await cargar();
+      return null;
+    } catch {
+      return "Sin conexión: no se guardó. Inténtalo de nuevo.";
+    }
+  };
+
   const mensaje = MENSAJES[estado];
-  const vacio = espacio && !espacio.tareas.length && !espacio.evaluaciones.length && !espacio.asignaciones.length && !espacio.registros.activos.length;
+  const vacio = espacio && !espacio.tareas.length && !espacio.metas.length && !espacio.evaluaciones.length && !espacio.asignaciones.length && !espacio.registros.activos.length;
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
@@ -264,6 +280,7 @@ export function MiEspacio({ crisis, token }: { crisis: readonly string[]; token:
             {espacio.registros.activos.length ? (
               <RegistrosEspacio
                 activos={espacio.registros.activos}
+                base={base}
                 crisis={crisis}
                 guardar={guardarRegistro}
                 onGuardado={() => void cargar()}
@@ -289,6 +306,12 @@ export function MiEspacio({ crisis, token }: { crisis: readonly string[]; token:
                   ))}
                 </ul>
                 <p className="mt-2 text-xs text-slate-500">Lo que marques lo verá tu psicólogo y lo conversarán en la sesión.</p>
+              </Tarjeta>
+            ) : null}
+
+            {espacio.metas.length ? (
+              <Tarjeta icono={Target} titulo="Tus metas">
+                <MetasEspacio metas={espacio.metas} valorar={valorarMeta} />
               </Tarjeta>
             ) : null}
 

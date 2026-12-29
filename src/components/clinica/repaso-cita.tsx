@@ -4,6 +4,7 @@ import { AlertTriangle, ChevronDown, ClipboardList } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { fetchCompromisosSinCumplir } from "@/lib/clinica/compromisos";
+import { fetchMetasCompartibles, textoValoracion } from "@/lib/clinica/metas-compartidas";
 import { fetchRegistros, sinAtender } from "@/lib/clinica/registros";
 import { armarRepaso, recortar, type RepasoCita } from "@/lib/clinica/repaso";
 import { fetchSesionesDePaciente } from "@/lib/clinica/sesiones";
@@ -67,26 +68,31 @@ export function BotonRepaso({ abierto, onClick }: { abierto: boolean; onClick: (
   );
 }
 
-type Datos = { repaso: RepasoCita; pendientes: CompromisoRow[]; fallos: string[]; registros: string[]; riesgos: { id: string; fecha: string; texto: string }[] };
+type Datos = { repaso: RepasoCita; pendientes: CompromisoRow[]; fallos: string[]; registros: string[]; metas: { id: string; meta: string; texto: string }[]; riesgos: { id: string; fecha: string; texto: string }[] };
 
 export function RepasoDeCita({ pacienteId }: { pacienteId: string }) {
   const [datos, setDatos] = useState<Datos | null>(null);
 
   const cargar = useCallback(async () => {
-    const [sesiones, compromisos, evaluaciones, registros] = await Promise.all([
+    const [sesiones, compromisos, evaluaciones, registros, metas] = await Promise.all([
       fetchSesionesDePaciente(pacienteId),
       fetchCompromisosSinCumplir(pacienteId),
       fetchEvaluacionesDePaciente(pacienteId),
       fetchRegistros(pacienteId, 14),
+      fetchMetasCompartibles(pacienteId),
     ]);
     const informes = await fetchInformesDeRespuestasConEstado(evaluaciones.respuestas.map((r) => r.id));
     const resumen = resumirRegistros(registros.data, claveDiaLocal(new Date()));
     return {
       registros: resumen ? lineasResumen(resumen) : [],
+      metas: metas.data.flatMap((m) => {
+        const texto = m.estado === "activa" && textoValoracion(m.valoraciones);
+        return texto ? [{ id: m.id, meta: m.meta, texto }] : [];
+      }),
       riesgos: registros.data.filter(sinAtender).map((r) => ({ id: r.id, fecha: r.fecha, texto: r.alertas.join("» · «") })),
       repaso: armarRepaso(sesiones.data, evaluaciones.respuestas, informes.data),
       pendientes: compromisos.data,
-      fallos: [sesiones.error && "sesiones", compromisos.error && "compromisos", evaluaciones.error && "evaluaciones", informes.error && "informes", registros.error && "registros del paciente"].filter(Boolean) as string[],
+      fallos: [sesiones.error && "sesiones", compromisos.error && "compromisos", evaluaciones.error && "evaluaciones", informes.error && "informes", registros.error && "registros del paciente", metas.error && "metas"].filter(Boolean) as string[],
     };
   }, [pacienteId]);
 
@@ -104,7 +110,7 @@ export function RepasoDeCita({ pacienteId }: { pacienteId: string }) {
     setDatos((actual) => actual && { ...actual, pendientes: actual.pendientes.map((c) => (c.id === id ? { ...c, ...cambio } : c)) });
 
   if (!datos) return <p className="text-xs text-slate-400" role="status">Preparando el repaso…</p>;
-  const { fallos, pendientes, registros, repaso, riesgos } = datos;
+  const { fallos, metas, pendientes, registros, repaso, riesgos } = datos;
   const { alarmas, deterioros, evaluacion, sinFinalizar, ultima } = repaso;
   const falloSesiones = fallos.includes("sesiones");
   const falloInformes = fallos.includes("informes");
@@ -179,6 +185,14 @@ export function RepasoDeCita({ pacienteId }: { pacienteId: string }) {
         <Bloque titulo="Lo que anotó en los últimos 7 días">
           {registros.map((l) => (
             <p className="text-sm leading-6 text-slate-200" key={l}>{l}</p>
+          ))}
+        </Bloque>
+      ) : null}
+
+      {metas.length ? (
+        <Bloque titulo="Qué tan cerca se siente de sus metas">
+          {metas.map((m) => (
+            <p className="break-words text-sm leading-6 text-slate-200" key={m.id}>{m.meta}: <strong>{m.texto}</strong></p>
           ))}
         </Bloque>
       ) : null}
