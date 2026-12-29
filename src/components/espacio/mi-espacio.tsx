@@ -1,12 +1,12 @@
 "use client";
 
 import { BookOpen, CalendarDays, Check, ClipboardList, ExternalLink, FileText, HeartPulse, LifeBuoy, LogOut, Target } from "lucide-react";
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { AsignacionEspacio, Espacio } from "@/lib/espacio/vista";
 import { MetasEspacio } from "./metas";
 import { RegistrosEspacio } from "./registros";
 
-type Estado = "cargando" | "ok" | "codigo" | "invalido" | "cerrado" | "no_disponible" | "error";
+type Estado = "cargando" | "ok" | "codigo" | "invalido" | "cerrado" | "no_disponible" | "error" | "cerrando" | "salida_error";
 
 const BOTON = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition disabled:opacity-60";
 const VERDE = `${BOTON} bg-emerald-700 text-white hover:bg-emerald-800`;
@@ -17,6 +17,7 @@ const MENSAJES: Partial<Record<Estado, [string, string]>> = {
   cerrado: ["Tu espacio está en pausa", "Pide a tu psicólogo que lo vuelva a habilitar."],
   no_disponible: ["Todavía no está disponible", "Inténtalo más tarde o escríbele a tu psicólogo."],
   error: ["No se pudo cargar", "Revisa tu conexión e inténtalo de nuevo."],
+  salida_error: ["No se confirmó el cierre de sesión", "Tu información se ocultó. Reintenta el cierre o cierra esta pestaña; no uses un dispositivo compartido hasta confirmar el cierre."],
 };
 
 function Tarjeta({ children, icono: Icono, titulo }: { children: ReactNode; icono: typeof BookOpen; titulo: string }) {
@@ -118,25 +119,57 @@ function Asignacion({ item, onAbrir, onCompletar, urlArchivo }: { item: Asignaci
 
 /** Página personal del paciente. No guarda nada en el dispositivo (solo la cookie de sesión). */
 export function MiEspacio({ crisis, token }: { crisis: readonly string[]; token: string }) {
+  // Cambiar de enlace desmonta las solicitudes y el estado del paciente anterior.
+  return <MiEspacioSesion crisis={crisis} key={token} token={token} />;
+}
+
+function MiEspacioSesion({ crisis, token }: { crisis: readonly string[]; token: string }) {
   const [estado, setEstado] = useState<Estado>("cargando");
   const [espacio, setEspacio] = useState<Espacio | null>(null);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
   const base = `/api/espacio/${token}`;
 
+  // Las respuestas pendientes pertenecen a una sesión y a una lectura concretas.
+  // Ocultar los datos al iniciar el cierre no basta: una respuesta anterior puede
+  // terminar después. Una nueva entrada solo se habilita al validar el código.
+  const montado = useRef(false);
+  const epoca = useRef(0);
+  const lectura = useRef(0);
+  const fase = useRef<"normal" | "entrando" | "cerrando" | "bloqueada">("normal");
+  const controlador = useRef<AbortController | null>(null);
+
+  const vigente = (n: number) => montado.current && n === epoca.current && fase.current === "normal";
+  const invalidar = useCallback(() => {
+    epoca.current++;
+    controlador.current?.abort();
+    controlador.current = null;
+  }, []);
   const cargar = useCallback(async () => {
+    if (!montado.current || fase.current !== "normal") return;
+    const n = epoca.current;
+    const id = ++lectura.current;
+    controlador.current?.abort();
+    const ctrl = new AbortController();
+    controlador.current = ctrl;
+    const actual = () => montado.current && n === epoca.current && id === lectura.current && fase.current === "normal" && !ctrl.signal.aborted;
     try {
-      const d = (await fetch(base, { cache: "no-store" }).then((r) => r.json())) as { estado?: Estado; espacio?: Espacio };
+      const d = (await fetch(base, { cache: "no-store", signal: ctrl.signal }).then((r) => r.json())) as { estado?: Estado; espacio?: Espacio };
+      if (!actual()) return;
       // Un fallo pasajero no quita lo que ya está en pantalla: se perdería un registro a medio escribir.
       if (d.estado === "error" || !d.estado) return setEstado((e) => (e === "ok" ? e : "error"));
-      setEspacio(d.espacio ?? null);
+      if (d.estado !== "ok") epoca.current++;
+      setEspacio(d.estado === "ok" ? d.espacio ?? null : null);
       setEstado(d.estado);
     } catch {
-      setEstado((e) => (e === "ok" ? e : "error"));
+      if (actual()) setEstado((e) => (e === "ok" ? e : "error"));
+    } finally {
+      if (controlador.current === ctrl) controlador.current = null;
     }
   }, [base]);
 
   useEffect(() => {
+    montado.current = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial
     void cargar();
     // Al volver de un cuestionario (otra pestaña o «atrás») se actualiza lo pendiente.
@@ -145,46 +178,80 @@ export function MiEspacio({ crisis, token }: { crisis: readonly string[]; token:
     document.addEventListener("visibilitychange", alVolver);
     window.addEventListener("pageshow", alMostrar);
     return () => {
+      montado.current = false;
+      invalidar();
       document.removeEventListener("visibilitychange", alVolver);
       window.removeEventListener("pageshow", alMostrar);
     };
-  }, [cargar]);
+  }, [cargar, invalidar]);
 
   const enviar = (cuerpo: object) =>
     fetch(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
 
   const entrar = async (codigo: string, recordar: boolean) => {
+    if (!montado.current || fase.current === "entrando" || fase.current === "cerrando") return;
+    invalidar();
+    const n = epoca.current;
+    fase.current = "entrando";
     setError("");
     try {
       const d = (await enviar({ accion: "entrar", codigo, recordar }).then((r) => r.json())) as { estado?: Estado; error?: string };
-      if (d.estado === "ok") await cargar();
-      else if (d.estado === "codigo" || !d.estado) setError(d.error ?? "No se pudo entrar.");
-      else setEstado(d.estado);
+      if (!montado.current || n !== epoca.current) return;
+      if (d.estado === "ok") {
+        fase.current = "normal";
+        setEstado("cargando");
+        await cargar();
+      } else {
+        fase.current = "bloqueada";
+        if (d.estado === "codigo" || !d.estado) setError(d.error ?? "No se pudo entrar.");
+        else if (d.estado === "error") setError(d.error ?? "No se pudo entrar. Inténtalo de nuevo.");
+        else setEstado(d.estado);
+      }
     } catch {
+      if (!montado.current || n !== epoca.current) return;
+      fase.current = "bloqueada";
       setError("Sin conexión. Inténtalo de nuevo.");
     }
   };
 
   const salir = async () => {
+    if (!montado.current || fase.current === "cerrando") return;
+    invalidar();
+    const n = epoca.current;
+    fase.current = "cerrando";
+    setEspacio(null);
+    setError("");
+    setAviso("");
+    setEstado("cerrando");
     try {
       const res = await enviar({ accion: "salir" });
-      if (!res.ok) throw new Error();
-      setEspacio(null);
+      const d = (await res.json().catch(() => null)) as { estado?: Estado } | null;
+      if (!montado.current || n !== epoca.current) return;
+      if (!res.ok || d?.estado !== "codigo") throw new Error();
+      fase.current = "bloqueada";
       setEstado("codigo");
     } catch {
-      setAviso("No se pudo cerrar la sesión. Revisa tu conexión e inténtalo de nuevo.");
+      if (!montado.current || n !== epoca.current) return;
+      // La cookie puede seguir activa: nunca volver a consultar ni mostrar datos
+      // automáticamente. Permitir reintentar el cierre sin exponer el expediente.
+      fase.current = "bloqueada";
+      setEstado("salida_error");
     }
   };
 
   /** Cambia en pantalla de inmediato; si no se guarda, vuelve a como estaba. */
   const cambiar = async (aplicar: (e: Espacio) => Espacio, deshacer: (e: Espacio) => Espacio, cuerpo: object) => {
+    const n = epoca.current;
+    if (!vigente(n)) return;
     setAviso("");
     setEspacio((e) => e && aplicar(e));
     try {
       const res = await enviar(cuerpo);
+      if (!vigente(n)) return;
       if (res.status === 401) return void cargar();
       if (!res.ok) throw new Error();
     } catch {
+      if (!vigente(n)) return;
       setEspacio((e) => e && deshacer(e));
       setAviso("No se guardó el cambio. Revisa tu conexión e inténtalo de nuevo.");
     }
@@ -196,9 +263,13 @@ export function MiEspacio({ crisis, token }: { crisis: readonly string[]; token:
   });
 
   const guardarRegistro = async (cuerpo: object) => {
+    const n = epoca.current;
+    const cerrada = { error: "Tu sesión se cerró. Entra otra vez con tu código." };
+    if (!vigente(n)) return cerrada;
     try {
       const res = await enviar({ accion: "registro", ...cuerpo });
       const d = (await res.json().catch(() => ({}))) as { error?: string; riesgo?: boolean };
+      if (!vigente(n)) return cerrada;
       if (res.status === 401) return { error: "Tu sesión se cerró y esto no se guardó. Copia lo que escribiste, recarga la página y entra otra vez con tu código." };
       return res.ok ? { riesgo: d.riesgo === true } : { error: d.error ?? "No se pudo guardar. Inténtalo de nuevo." };
     } catch {
@@ -207,8 +278,11 @@ export function MiEspacio({ crisis, token }: { crisis: readonly string[]; token:
   };
 
   const valorarMeta = async (cuerpo: { id: string; fecha: string; valor: number }) => {
+    const n = epoca.current;
+    if (!vigente(n)) return "Tu sesión se cerró. Entra otra vez con tu código.";
     try {
       const res = await enviar({ accion: "meta", ...cuerpo });
+      if (!vigente(n)) return "Tu sesión se cerró. Entra otra vez con tu código.";
       if (res.status === 401) {
         void cargar();
         return "Tu sesión se cerró. Entra otra vez con tu código.";
@@ -241,12 +315,14 @@ export function MiEspacio({ crisis, token }: { crisis: readonly string[]; token:
         </div>
 
         {estado === "cargando" ? <p className="py-10 text-center text-sm text-slate-500" role="status">Cargando…</p> : null}
+        {estado === "cerrando" ? <p className="py-10 text-center text-sm text-slate-500" role="status">Cerrando sesión…</p> : null}
         {estado === "codigo" ? <Entrada error={error} onEntrar={entrar} /> : null}
         {mensaje ? (
           <div className="grid justify-items-center gap-3 rounded-2xl border border-slate-200 bg-white p-8 text-center">
             <h1 className="text-lg font-semibold">{mensaje[0]}</h1>
             <p className="text-sm leading-6 text-slate-600">{mensaje[1]}</p>
             {estado === "error" ? <button className={CLARO} onClick={() => void cargar()} type="button">Reintentar</button> : null}
+            {estado === "salida_error" ? <button className={CLARO} onClick={() => void salir()} type="button">Reintentar cierre</button> : null}
           </div>
         ) : null}
 
@@ -256,7 +332,12 @@ export function MiEspacio({ crisis, token }: { crisis: readonly string[]; token:
             {aviso ? <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800" role="alert">{aviso}</p> : null}
 
             <Tarjeta icono={CalendarDays} titulo="Tu próxima cita">
-              {espacio.cita ? (
+              {espacio.citaNoDisponible ? (
+                <div className="grid justify-items-start gap-3 text-sm text-slate-600" role="status">
+                  No se pudo verificar tu próxima cita. Inténtalo de nuevo.
+                  <button className={CLARO} onClick={() => void cargar()} type="button">Consultar de nuevo</button>
+                </div>
+              ) : espacio.cita ? (
                 <div className="grid gap-1 text-sm leading-6 text-slate-700">
                   <p className="text-lg font-semibold text-slate-900 first-letter:uppercase">{espacio.cita.fecha}</p>
                   <p>

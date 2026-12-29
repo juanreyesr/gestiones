@@ -83,14 +83,20 @@ export type CitaPublica = {
 type UbicacionPaciente = { pais: string | null; zona_horaria: string | null; telefono: string | null };
 
 /** Con «lector», la fecha y la hora salen en la zona de quien consulta (la pareja que asiste a una cita ajena). */
-export async function leerCitaPublica(admin: SupabaseClient, citaId: string, lector?: UbicacionPaciente): Promise<CitaPublica | null> {
-  const { data } = await admin
+export async function leerCitaPublica(
+  admin: SupabaseClient,
+  citaId: string,
+  lector?: UbicacionPaciente,
+  pertenencia?: { columna: "paciente_id" | "pareja_paciente_id"; pacienteId: string },
+): Promise<CitaPublica | null> {
+  const consulta = admin
     .from("gestionesjj_citas")
     .select("id,inicio,fin,estado,modalidad,contacto_nombre,contacto_telefono,gestionesjj_pacientes(nombre,telefono,pais,zona_horaria)")
-    .eq("id", citaId)
-    .maybeSingle();
+    .eq("id", citaId);
+  const { data, error } = await (pertenencia ? consulta.eq(pertenencia.columna, pertenencia.pacienteId) : consulta).maybeSingle();
+  if (error) return null;
   const cita = data as unknown as RawCita | null;
-  if (!cita) return null;
+  if (!cita || (pertenencia && (!cita.fin || !Number.isFinite(Date.parse(cita.fin))))) return null;
 
   const telefono = cita.gestionesjj_pacientes?.telefono ?? cita.contacto_telefono;
   const datos = lector
