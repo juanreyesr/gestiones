@@ -10,9 +10,7 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
   computadora y aprobar cada ventana de Supabase.
 
 ## Pendientes
-| Migración | Qué activa | Mientras no se aplique |
-| --- | --- | --- |
-| `086_gestionesjj_espacio_paciente.sql` | «Mi espacio» del paciente: enlace con código, lecturas y materiales asignados, y tareas que el paciente marca como hechas. | La sección «Espacio del paciente» del expediente avisa que falta y `/mi-espacio/…` responde «no disponible». Lo demás funciona igual. |
+Ninguna por ahora.
 
 ## Aplicadas
 | Migración | Fecha | Verificación |
@@ -41,3 +39,4 @@ así que las migraciones se acumulan aquí y se aplican **juntas desde la comput
 | `083_gestionesjj_compromisos_no_aplica.sql` | 2026-12-22 | Aplicada por Claude con aprobación del propietario. Columna `no_aplica_at` creada y actualizable por `authenticated`; los 75 compromisos siguen intactos (11 cumplidos, 0 «ya no aplica»); RLS activo y `anon` sin lectura. `gestionesjj_autoinactivar_pacientes` actualizada, ya no ejecutable por `anon`; su tarea diaria sigue activa (usuario `postgres`). |
 | `084_gestionesjj_terapia_pareja.sql` | 2026-12-28 | Aplicada por Claude con aprobación del propietario, después de publicar el código. 11 columnas nuevas; citas y solicitudes siguen con una sola FK a pacientes; `anon` solo ejecuta las dos RPC públicas; disparador activo; ninguna solicitud existente cambió; `/api/booking/info` en producción responde `parejaDisponible: true`. |
 | `085_gestionesjj_calendario_guardado_atomico.sql` | 2026-12-29 | Aplicada en SQL Editor con autorización del propietario; verificada la huella de la función, SECURITY INVOKER, ejecutable por authenticated y no por anon. RLS existente y cuatro políticas del propietario; no se modificaron fechas. |
+| `086_gestionesjj_espacio_paciente.sql` | 2026-12-29 | Aplicada por Claude con aprobación del propietario, después de publicar el código. Dos tablas con RLS activo y 4 políticas cada una, sin acceso de `anon`; `gestionesjj_espacio_entrar` solo ejecutable por `service_role`; los 78 compromisos (12 cumplidos) siguen intactos y ninguno quedó compartido. En producción, `/api/espacio/…` con un enlace inexistente responde «invalido» (antes «no_disponible»). |
