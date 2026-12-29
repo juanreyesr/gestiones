@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { avisarDatosPendientesDeCitaNueva } from "./datos-pendientes";
 import { tokenCita, urlConfirmarPorWhatsApp } from "./cita-publica";
 import { buscarCoincidencia, type Coincidencia, type PacienteComparable } from "@/lib/clinica/coincidencias";
+import { leerIdentidadesPaginadas } from "@/lib/clinica/pareja";
 import { parsearReserva } from "@/lib/clinica/reserva-google";
 import { inferirPais, PAIS_POR_DEFECTO, paisPorCodigo } from "@/lib/paises";
 import {
@@ -54,6 +55,11 @@ export type ReservaRow = {
 export async function pacientesComparables(admin: SupabaseClient): Promise<PacienteComparable[]> {
   const { data } = await admin.from("gestionesjj_pacientes").select("id,nombre,telefono,email,pais").limit(5000);
   return (data ?? []) as PacienteComparable[];
+}
+
+/** Para autorizar identidades de pareja, no confundir una lectura parcial con lista vacía. */
+export async function pacientesComparablesVerificados(admin: SupabaseClient): Promise<PacienteComparable[] | null> {
+  return leerIdentidadesPaginadas<PacienteComparable>(admin, "id,nombre,telefono,email,pais");
 }
 
 // ============================================================

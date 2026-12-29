@@ -8,7 +8,7 @@ import { type TelegramConfig, editarMensaje } from "./telegram";
  * "Deshacer" de una solicitud de /agendar (aprobada o rechazada) o de una
  * reserva de Calendly (vinculada, creada o ignorada), por si se eligio el
  * paciente equivocado. Quita la cita que se creo (y el paciente, si se creo
- * en ese momento y no tiene nada mas) y deja la solicitud otra vez pendiente.
+ * en ese momento y no tiene nada mas; nunca los expedientes de una solicitud de pareja) y deja la solicitud otra vez pendiente.
  * Lo usan el boton "↩️ Deshacer" de Telegram y el panel de Clinica.
  */
 
@@ -22,10 +22,12 @@ async function quitarCita(
   opciones: { borrarEventoGoogle: boolean; pacienteCreado: boolean },
 ): Promise<string | null> {
   if (citaId) {
-    const { data: cita } = await admin.from("gestionesjj_citas").select("id,estado,gcal_event_id").eq("id", citaId).maybeSingle();
+    const { data: cita, error: errorCita } = await admin.from("gestionesjj_citas").select("id,estado,gcal_event_id").eq("id", citaId).maybeSingle();
+    if (errorCita) return "No se pudo verificar la cita; inténtalo de nuevo.";
     if (cita) {
       if (cita.estado === "completada") return "La cita ya se marcó como atendida; corrígela desde la agenda.";
-      const { count } = await admin.from("gestionesjj_sesiones").select("id", { count: "exact", head: true }).eq("cita_id", citaId);
+      const { count, error: errorSesiones } = await admin.from("gestionesjj_sesiones").select("id", { count: "exact", head: true }).eq("cita_id", citaId);
+      if (errorSesiones || count === null) return "No se pudo verificar si la cita tiene sesiones; inténtalo de nuevo.";
       if (count) return "La cita ya tiene una sesión registrada; corrígela desde el expediente.";
       // El evento de Calendly no se borra (es del paciente); el que creo la app, si.
       if (opciones.borrarEventoGoogle && cita.gcal_event_id) await deleteEvent(cita.gcal_event_id as string).catch(() => undefined);
@@ -39,7 +41,7 @@ async function quitarCita(
       admin.from("gestionesjj_citas").select("id", { count: "exact", head: true }).eq("paciente_id", pacienteId),
       admin.from("gestionesjj_sesiones").select("id", { count: "exact", head: true }).eq("paciente_id", pacienteId),
     ]);
-    if (!citas.count && !sesiones.count) await admin.from("gestionesjj_pacientes").delete().eq("id", pacienteId);
+    if (!citas.error && citas.count === 0 && !sesiones.error && sesiones.count === 0) await admin.from("gestionesjj_pacientes").delete().eq("id", pacienteId);
   }
   return null;
 }
@@ -55,69 +57,73 @@ type RawSolicitud = {
 };
 
 type ParejaAprobada = {
-  pareja_nombre: string | null;
-  pareja_telefono: string | null;
   pareja_paciente_id: string | null;
   pareja_vinculada: boolean;
   /** Atención independiente: la solicitud de la otra persona. */
   otra: { id: string; paciente_id: string | null; pareja_vinculada: boolean } | null;
 };
 
-/** Datos de pareja de la solicitud (null si no es de pareja o falta la migración 084). */
-async function leerParejaAprobada(admin: SupabaseClient, solicitudId: string): Promise<ParejaAprobada | null> {
+type LecturaPareja = { pareja: ParejaAprobada | null; error: null } | { pareja: null; error: string };
+
+/** No confundir un fallo de lectura con una solicitud individual: esa ruta podría borrar un expediente. */
+async function leerParejaAprobada(admin: SupabaseClient, solicitudId: string): Promise<LecturaPareja> {
   const { data, error } = await admin
     .from("gestionesjj_solicitudes_cita")
-    .select("pareja_modo,pareja_nombre,pareja_telefono,pareja_paciente_id,pareja_vinculada,pareja_solicitud_id")
+    .select("pareja_modo,pareja_paciente_id,pareja_vinculada,pareja_solicitud_id")
     .eq("id", solicitudId)
     .maybeSingle();
   const fila = data as (Omit<ParejaAprobada, "otra"> & { pareja_modo: string | null; pareja_solicitud_id: string | null }) | null;
-  if (error || !fila?.pareja_modo) return null;
-  const { data: otra } = fila.pareja_solicitud_id
+  const errorTipo = { pareja: null, error: "No se pudo verificar el tipo de solicitud; no se deshizo nada." } as const;
+  const errorVinculo = { pareja: null, error: "No se pudo verificar la solicitud de pareja; no se deshizo nada." } as const;
+  const idValido = (id: unknown) => typeof id === "string" && id.length > 0;
+  const idONulo = (id: unknown) => id === null || idValido(id);
+  if (error || !fila || !idONulo(fila.pareja_paciente_id) || !idONulo(fila.pareja_solicitud_id)
+      || typeof fila.pareja_vinculada !== "boolean") return errorTipo;
+  if (fila.pareja_modo === null) {
+    // Un registro individual tiene explícitamente el modo y las referencias de pareja en null.
+    if (fila.pareja_paciente_id !== null || fila.pareja_solicitud_id !== null || fila.pareja_vinculada) return errorTipo;
+    return { pareja: null, error: null };
+  }
+  if (fila.pareja_modo !== "juntos" && fila.pareja_modo !== "independiente") return errorTipo;
+  if (fila.pareja_modo === "juntos") {
+    if (fila.pareja_solicitud_id !== null || (fila.pareja_vinculada && !idValido(fila.pareja_paciente_id))) return errorVinculo;
+  } else {
+    // La migración 084 crea las dos solicitudes enlazadas en la misma transacción.
+    // Si falta la referencia de una, no se puede verificar qué aprobación creó el vínculo.
+    if (!idValido(fila.pareja_solicitud_id) || fila.pareja_solicitud_id === solicitudId || fila.pareja_paciente_id !== null) return errorVinculo;
+  }
+  const { data: otra, error: errorOtra } = fila.pareja_solicitud_id
     ? await admin
         .from("gestionesjj_solicitudes_cita")
-        .select("id,paciente_id,pareja_vinculada")
+        .select("id,paciente_id,pareja_vinculada,pareja_modo,pareja_solicitud_id")
         .eq("id", fila.pareja_solicitud_id)
         .maybeSingle()
-    : { data: null };
-  return { ...fila, otra: otra as ParejaAprobada["otra"] };
+    : { data: null, error: null };
+  if (errorOtra || (fila.pareja_solicitud_id && (
+    !otra || otra.id !== fila.pareja_solicitud_id || otra.pareja_modo !== "independiente" ||
+    otra.pareja_solicitud_id !== solicitudId || !idONulo(otra.paciente_id) ||
+    typeof otra.pareja_vinculada !== "boolean" ||
+    ((otra.pareja_vinculada || fila.pareja_vinculada) && !idValido(otra.paciente_id))
+  ))) return errorVinculo;
+  return { pareja: { ...fila, otra: otra as ParejaAprobada["otra"] }, error: null };
 }
 
-/** Quita el vínculo que hizo esta aprobación y el expediente de la pareja, si se creó con ella y sigue vacío. */
-async function quitarPareja(admin: SupabaseClient, sol: RawSolicitud, pareja: ParejaAprobada) {
+/** Quita solo el vínculo creado por estas aprobaciones; ambos expedientes se conservan. */
+async function quitarPareja(admin: SupabaseClient, sol: RawSolicitud, pareja: ParejaAprobada): Promise<string | null> {
   const parejaId = pareja.pareja_paciente_id ?? pareja.otra?.paciente_id ?? null;
-  if (sol.paciente_id && parejaId && (pareja.pareja_vinculada || pareja.otra?.pareja_vinculada)) {
-    const ambos = [sol.paciente_id, parejaId];
-    await admin.from("gestionesjj_pacientes").update({ pareja_id: null }).in("id", ambos).in("pareja_id", ambos);
+  const pacienteId = sol.paciente_id;
+  if (pacienteId && parejaId && pacienteId !== parejaId && (pareja.pareja_vinculada || pareja.otra?.pareja_vinculada)) {
+    // Condiciones direccionales: no tocar un vínculo nuevo con otra persona.
+    const { error } = await admin.from("gestionesjj_pacientes").update({ pareja_id: null })
+      .or(`and(id.eq.${pacienteId},pareja_id.eq.${parejaId}),and(id.eq.${parejaId},pareja_id.eq.${pacienteId})`);
+    if (error) return "No se pudo quitar el vínculo creado al aprobar; revisa el panel e inténtalo de nuevo.";
   }
-  if (pareja.pareja_paciente_id) {
-    const { data } = await admin
-      .from("gestionesjj_pacientes")
-      .select("nombre,telefono,created_at,datos_completados_at")
-      .eq("id", pareja.pareja_paciente_id)
-      .maybeSingle();
-    const creada =
-      data &&
-      data.created_at >= sol.created_at &&
-      data.nombre === pareja.pareja_nombre &&
-      data.telefono === (pareja.pareja_telefono ?? "") &&
-      !data.datos_completados_at;
-    if (creada) {
-      const contar = (tabla: string, columna: string) =>
-        admin.from(tabla).select("id", { count: "exact", head: true }).eq(columna, pareja.pareja_paciente_id);
-      const usos = await Promise.all([
-        contar("gestionesjj_citas", "paciente_id"),
-        contar("gestionesjj_citas", "pareja_paciente_id"),
-        contar("gestionesjj_sesiones", "paciente_id"),
-      ]);
-      // Ante un error de lectura no se borra nada.
-      if (usos.every((u) => !u.error && u.count === 0)) {
-        await admin.from("gestionesjj_pacientes").delete().eq("id", pareja.pareja_paciente_id);
-      }
-    }
-  }
+
   const ids = [sol.id, pareja.otra?.id].filter((id): id is string => Boolean(id));
-  await admin.from("gestionesjj_solicitudes_cita").update({ pareja_vinculada: false }).in("id", ids);
-  await admin.from("gestionesjj_solicitudes_cita").update({ pareja_paciente_id: null }).eq("id", sol.id);
+  const { error: errorVinculos } = await admin.from("gestionesjj_solicitudes_cita").update({ pareja_vinculada: false }).in("id", ids);
+  if (errorVinculos) return "No se pudo quitar la referencia del vínculo; revisa el panel e inténtalo de nuevo.";
+  const { error: errorPareja } = await admin.from("gestionesjj_solicitudes_cita").update({ pareja_paciente_id: null }).eq("id", sol.id);
+  return errorPareja ? "No se pudo quitar la referencia de la pareja; revisa el panel e inténtalo de nuevo." : null;
 }
 
 export async function deshacerSolicitud(admin: SupabaseClient, solicitudId: string): Promise<ResultadoDeshacer> {
@@ -132,11 +138,14 @@ export async function deshacerSolicitud(admin: SupabaseClient, solicitudId: stri
     return { ok: false, error: "Esta solicitud no está aprobada ni rechazada." };
   }
 
-  const pareja = await leerParejaAprobada(admin, solicitudId);
   if (sol.estado === "aprobada") {
+    const { pareja, error: errorPareja } = await leerParejaAprobada(admin, solicitudId);
+    if (errorPareja) return { ok: false, error: errorPareja };
     // Paciente creado al aprobar: registrado despues de la solicitud y con sus mismos datos.
     let pacienteCreado = false;
-    if (sol.paciente_id) {
+    // Incluso un expediente recién creado puede contener consentimientos, evaluaciones o documentos.
+    // Nunca inferir que está vacío para una solicitud de pareja, ni tratar al solicitante como individual.
+    if (!pareja && sol.paciente_id) {
       const { data: paciente } = await admin
         .from("gestionesjj_pacientes")
         .select("nombre,telefono,created_at")
@@ -151,7 +160,10 @@ export async function deshacerSolicitud(admin: SupabaseClient, solicitudId: stri
     }
     const error = await quitarCita(admin, sol.cita_id, sol.paciente_id, { borrarEventoGoogle: true, pacienteCreado });
     if (error) return { ok: false, error };
-    if (pareja) await quitarPareja(admin, sol, pareja);
+    if (pareja) {
+      const errorVinculo = await quitarPareja(admin, sol, pareja);
+      if (errorVinculo) return { ok: false, error: errorVinculo };
+    }
   }
 
   const { data: actualizada } = await admin

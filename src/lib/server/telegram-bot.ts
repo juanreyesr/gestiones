@@ -8,14 +8,14 @@ import { lineaRegreso, reactivarPacientesDeCita, textoReactivado } from "./pacie
 import { botonAvisoCancelacion, buscarCitaParaCancelar, enviarTarjetaCancelar, pedidoDeCancelacion } from "./telegram-cancelar-cita";
 import { buscarCoincidencia, type Coincidencia } from "@/lib/clinica/coincidencias";
 import { leerParejasDeSolicitudes, sugerirPareja, type ParejaSolicitud } from "@/lib/clinica/pareja";
-import { botonesParejaJuntos, textoParejaSolicitud } from "./telegram-pareja";
+import { botonesParejaJuntos, textoParejaSolicitud, identidadParejaPendiente, botonesIdentidadPendiente } from "./telegram-pareja";
 import { aplicarZonaDeSolicitud, conZonaSolicitud } from "@/lib/clinica/zona-solicitud";
 import { enlaceWhatsApp, textoRecordatorioCita } from "@/lib/clinica/recordatorio";
 import { recordatorioConUbicacion, type UbicacionConsultorio } from "@/lib/clinica/ubicacion";
 import { mismaHoraQueConsultorio, nombreZona, PAIS_POR_DEFECTO, paisDe, paisPorCodigo, zonaDe } from "@/lib/paises";
 import { deleteEvent, type EventoGoogle, getStoredTokens, insertEvent, isGoogleConfigured, listarEventos } from "./google-calendar";
 import { bloquePendientesPago, citasSinPagar, contarCitasSinCerrar, marcarPagadaDesdeTelegram } from "./pagos-citas";
-import { lineaModalidad, pacientesComparables, resolverReserva } from "./reservas-google";
+import { lineaModalidad, pacientesComparables, pacientesComparablesVerificados, resolverReserva } from "./reservas-google";
 import { getSupabaseAdmin } from "./supabase-admin";
 import { enviarPruebaWhatsApp } from "./whatsapp-citas";
 import { enviarPruebaPagoWhatsApp } from "./whatsapp-pagos";
@@ -1014,17 +1014,27 @@ export async function tarjetaSolicitud(
   sol: Omit<RawSolicitud, "id" | "estado">,
   parejaLeida?: ParejaSolicitud | null,
 ): Promise<{ texto: string; botones: BotonInline[][] }> {
-  const pareja = parejaLeida === undefined ? ((await leerParejasDeSolicitudes(admin, [id])).get(id) ?? null) : parejaLeida;
-  const [pacientes, ubicacion] = await Promise.all([pacientesComparables(admin), botonesUbicacionSolicitud(admin, sol)]);
+  const parejasLeidas = parejaLeida === undefined ? await leerParejasDeSolicitudes(admin, [id]) : null;
+  const pareja = parejasLeidas ? parejasLeidas.get(id) ?? null : parejaLeida;
+  const ubicacion = await botonesUbicacionSolicitud(admin, sol);
+  if (parejasLeidas?.lecturaIncompleta) {
+    return { texto: `${textoSolicitudCita(sol)}\n⚠️ No se pudieron verificar los datos de pareja. Reintenta desde el panel.`, botones: botonesIdentidadPendiente(id, ubicacion) };
+  }
+  const pacientes = pareja ? await pacientesComparablesVerificados(admin) : await pacientesComparables(admin);
+  if (!pacientes) {
+    return { texto: `${textoSolicitudCita(sol)}\n⚠️ No se pudieron verificar las identidades. Reintenta desde el panel.`, botones: botonesIdentidadPendiente(id, ubicacion) };
+  }
   if (!pareja) {
     const coincidencia = buscarCoincidencia(pacientes, sol);
     return { texto: textoSolicitudCita(sol, coincidencia), botones: botonesSolicitudCita(id, coincidencia, ubicacion) };
   }
   const sugerencia = await sugerirPareja(admin, pacientes, sol, pareja);
   return {
-    texto: `${textoSolicitudCita(sol, sugerencia.solicitante)}\n${textoParejaSolicitud(sol, pareja, sugerencia)}`,
+    texto: `${textoSolicitudCita(sol, sugerencia.revisarSolicitante ? undefined : sugerencia.solicitante)}\n${textoParejaSolicitud(sol, pareja, sugerencia)}`,
     botones:
-      pareja.modo === "juntos"
+      identidadParejaPendiente(pareja, sugerencia)
+        ? botonesIdentidadPendiente(id, ubicacion)
+        : pareja.modo === "juntos"
         ? botonesParejaJuntos(id, sol, pareja, sugerencia, ubicacion)
         : botonesSolicitudCita(id, sugerencia.solicitante, ubicacion),
   };
@@ -1046,7 +1056,7 @@ async function enviarSolicitudes(admin: SupabaseClient, chatId: number) {
   }
   const parejas = await leerParejasDeSolicitudes(admin, solicitudes.map((s) => s.id));
   for (const sol of solicitudes) {
-    const { texto, botones } = await tarjetaSolicitud(admin, sol.id, sol, parejas.get(sol.id) ?? null);
+    const { texto, botones } = await tarjetaSolicitud(admin, sol.id, sol, parejas.lecturaIncompleta ? undefined : parejas.get(sol.id) ?? null);
     await enviarMensaje(chatId, texto, { botones });
   }
 }
@@ -1466,7 +1476,8 @@ async function procesarCallback(admin: SupabaseClient, query: CallbackQuery) {
       await editarMensaje(chatId, messageId, "🩺 Esta solicitud ya no existe.");
       return;
     }
-    const pareja = (await leerParejasDeSolicitudes(admin, [id])).get(id) ?? null;
+    const parejasLeidas = await leerParejasDeSolicitudes(admin, [id]);
+    const pareja = parejasLeidas.get(id) ?? null;
     const base = `${textoSolicitudCita(sol as RawSolicitud)}${pareja ? `\n${textoParejaSolicitud(sol as RawSolicitud, pareja)}` : ""}`;
     // El boton de ubicacion se conserva despues de aprobar o rechazar.
     const ubicacion = await botonesUbicacionSolicitud(admin, sol as RawSolicitud);
@@ -1474,15 +1485,31 @@ async function procesarCallback(admin: SupabaseClient, query: CallbackQuery) {
     // Cita de pareja juntos: «p» + solicitante (v/n) + pareja (v/n/s); ver telegram-pareja.ts.
     const juntos = pareja?.modo === "juntos" ? /^p([vn])([vns])$/.exec(accion) : null;
     if (accion === "ap" || accion === "vp" || juntos) {
+      if (parejasLeidas.lecturaIncompleta) {
+        await responder("No se pudieron verificar los datos de pareja. Reintenta desde el panel.");
+        return;
+      }
       // "vp": vincular al paciente que coincide (se recalcula al tocar el boton).
       let paciente: { id: string; nombre: string } | null = null;
       let pacientePareja: { id: string; nombre: string } | null = null;
       const vincular = accion === "vp" || juntos?.[1] === "v";
-      if (vincular || juntos?.[2] === "v") {
-        const pacientes = await pacientesComparables(admin);
+      if (pareja?.modo === "juntos" && !juntos) {
+        await responder("Este botón ya no es válido para una cita conjunta. Apruébala desde el panel.");
+        return;
+      }
+      if (pareja || vincular || juntos?.[2] === "v") {
+        const pacientes = pareja ? await pacientesComparablesVerificados(admin) : await pacientesComparables(admin);
+        if (!pacientes) {
+          await responder("No se pudieron verificar las identidades. Reintenta desde el panel.");
+          return;
+        }
         const sugerencia = pareja
           ? await sugerirPareja(admin, pacientes, sol as RawSolicitud, pareja)
           : { solicitante: buscarCoincidencia(pacientes, sol as RawSolicitud), pareja: null };
+        if (pareja && identidadParejaPendiente(pareja, sugerencia)) {
+          await responder("Confirma la identidad de los pacientes y aprueba desde el panel.");
+          return;
+        }
         paciente = vincular ? (sugerencia.solicitante?.paciente ?? null) : null;
         pacientePareja = juntos?.[2] === "v" ? (sugerencia.pareja?.paciente ?? null) : null;
         if ((vincular && !paciente) || (juntos?.[2] === "v" && !pacientePareja)) {
@@ -1561,7 +1588,7 @@ async function procesarCallback(admin: SupabaseClient, query: CallbackQuery) {
       await responder((resultado.ok ? resultado.mensaje : resultado.error).slice(0, 190));
       if (!resultado.ok) return;
       // Vuelve la tarjeta original para aprobar (al paciente correcto) o rechazar.
-      const tarjeta = await tarjetaSolicitud(admin, id, sol as RawSolicitud, pareja);
+      const tarjeta = await tarjetaSolicitud(admin, id, sol as RawSolicitud, parejasLeidas.lecturaIncompleta ? undefined : pareja);
       await editarMensaje(chatId, messageId, `${tarjeta.texto}\n\n↩️ <i>Deshecho: elige de nuevo.</i>`, tarjeta.botones);
       return;
     }
