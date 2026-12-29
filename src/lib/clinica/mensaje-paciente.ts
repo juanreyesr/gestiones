@@ -104,3 +104,15 @@ export function mensajeSeguimientoEvaluacion(
       : "como parte de tu seguimiento, te comparto de nuevo el cuestionario. Así podemos ver juntos cómo has avanzado:";
   return [`${saludo}, ${cuerpo}`, url, "Tus respuestas son confidenciales. Muchas gracias, saludos."].join("\n\n");
 }
+
+/** Enlace de «Mi espacio». Sin el código: se da aparte, para que el enlace reenviado no baste para entrar. */
+export function mensajeEspacio(nombre: string, url: string, esMenor: boolean, hora = horaGuatemala()) {
+  const primerNombre = primerNombreDe(nombre);
+  return [
+    esMenor
+      ? `${saludoPorHora(hora)}, te comparto el espacio de seguimiento de ${primerNombre || "tu hijo o hija"}. Ahí encontrarás la próxima cita, las tareas y los materiales que vaya asignando:`
+      : `${saludoPorHora(hora)}${primerNombre ? `, ${primerNombre}` : ""}, te comparto tu espacio personal. Ahí encontrarás tu próxima cita, tus tareas y los materiales que te vaya asignando:`,
+    url,
+    "Para entrar necesitas un código de 6 números que te doy aparte. Guarda este enlace, siempre será el mismo.",
+  ].join("\n\n");
+}

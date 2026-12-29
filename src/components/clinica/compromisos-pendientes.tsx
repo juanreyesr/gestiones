@@ -8,7 +8,7 @@ import { separarCompromisos } from "@/lib/clinica/repaso";
 import { formatoFechaCorta } from "@/lib/clinica/slots";
 import type { CompromisoRow, SesionRow } from "@/lib/clinica/types";
 
-export type CambioCompromiso = Partial<Pick<CompromisoRow, "cumplido" | "noAplicaAt">>;
+export type CambioCompromiso = Partial<Pick<CompromisoRow, "cumplido" | "noAplicaAt" | "compartidoAt" | "pacienteHechoAt">>;
 
 const ENLACE = "text-xs font-semibold text-slate-400 underline-offset-2 hover:text-slate-200 hover:underline disabled:opacity-50";
 
@@ -93,6 +93,9 @@ export function CompromisosPendientes({
               <input checked={cumplido} className="mt-1 h-4 w-4 accent-emerald-300" onChange={() => void cambiarCumplido(item)} type="checkbox" />
               <span className={`min-w-0 break-words text-sm leading-5 ${cumplido ? "text-slate-500 line-through" : "text-slate-200"}`}>{item.descripcion}</span>
             </label>
+            {item.pacienteHechoAt && !cumplido ? (
+              <p className="mt-1 pl-[26px] text-xs font-semibold text-sky-200">El paciente la marcó como hecha el {formatoFechaCorta(item.pacienteHechoAt)}</p>
+            ) : null}
             <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pl-[26px]">
               {detalle(item)}
               {cumplido ? null : (

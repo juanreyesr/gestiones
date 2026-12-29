@@ -1,0 +1,96 @@
+/**
+ * Lo que ve el paciente en «Mi espacio». Función pura: arma la respuesta campo
+ * por campo para que nunca salgan notas, puntuaciones ni nada no compartido.
+ */
+import { instrumentoPorId } from "@/lib/evaluaciones/instrumentos";
+
+export type TareaEspacio = { id: string; texto: string; hecha: boolean };
+export type EvaluacionEspacio = { token: string; titulo: string; para: string | null; empezada: boolean };
+export type AsignacionEspacio = {
+  id: string;
+  tipo: "lectura" | "enlace" | "archivo";
+  titulo: string;
+  indicaciones: string | null;
+  contenido: string | null;
+  url: string | null;
+  vista: boolean;
+  completada: boolean;
+};
+export type CitaEspacio = { fecha: string; hora: string; modalidad: string | null; direccion: string | null; mapsUrl: string | null; enlace: string | null };
+export type Espacio = {
+  nombre: string;
+  cita: CitaEspacio | null;
+  tareas: TareaEspacio[];
+  evaluaciones: EvaluacionEspacio[];
+  asignaciones: AsignacionEspacio[];
+};
+
+export type FilaCompromiso = {
+  id: string;
+  descripcion: string;
+  cumplido: boolean;
+  no_aplica_at: string | null;
+  compartido_at: string | null;
+  paciente_hecho_at: string | null;
+};
+export type FilaEvaluacion = { token: string; instrumento: string; estado: string; etiqueta: string | null; borrador: unknown };
+export type FilaAsignacion = {
+  id: string;
+  tipo: AsignacionEspacio["tipo"];
+  titulo: string;
+  indicaciones: string | null;
+  contenido: string | null;
+  url: string | null;
+  documento_id: string | null;
+  visto_at: string | null;
+  completado_at: string | null;
+};
+
+/** El paciente solo ve y marca lo que el terapeuta compartió y sigue pendiente. */
+export const tareaVisible = (c: Pick<FilaCompromiso, "compartido_at" | "cumplido" | "no_aplica_at">) =>
+  Boolean(c.compartido_at) && !c.cumplido && !c.no_aplica_at;
+
+/** Las de cuidadores solo aparecen si el paciente es menor: ahí el espacio lo usan sus padres. */
+export function evaluacionVisible(e: Pick<FilaEvaluacion, "instrumento" | "estado">, esMenor: boolean) {
+  const instrumento = instrumentoPorId(e.instrumento);
+  return e.estado === "abierta" && Boolean(instrumento) && !instrumento?.soloTerapeuta && (instrumento?.responde === "paciente" || esMenor);
+}
+
+export const enlaceSeguro = (url: string | null) => (url && /^https?:\/\//i.test(url) ? url : null);
+
+export function armarEspacio(datos: {
+  nombre: string;
+  esMenor: boolean;
+  cita: CitaEspacio | null;
+  compromisos: FilaCompromiso[];
+  evaluaciones: FilaEvaluacion[];
+  asignaciones: FilaAsignacion[];
+}): Espacio {
+  return {
+    nombre: datos.nombre.trim().split(/\s+/)[0] ?? "",
+    cita: datos.cita,
+    tareas: datos.compromisos.filter(tareaVisible).map((c) => ({ id: c.id, texto: c.descripcion, hecha: Boolean(c.paciente_hecho_at) })),
+    evaluaciones: datos.evaluaciones
+      .filter((e) => evaluacionVisible(e, datos.esMenor))
+      .map((e) => ({
+        token: e.token,
+        titulo: instrumentoPorId(e.instrumento)?.tituloPublico ?? "Cuestionario",
+        // La etiqueta suele ser el propio paciente: solo aclara si es para alguien más.
+        para: e.etiqueta && e.etiqueta.trim() !== datos.nombre.trim() ? e.etiqueta : null,
+        empezada: Boolean(e.borrador),
+      })),
+    asignaciones: datos.asignaciones
+      // Si se borró el archivo del expediente, ya no hay nada que abrir.
+      .filter((a) => (a.tipo === "archivo" ? a.documento_id : a.tipo === "enlace" ? enlaceSeguro(a.url) : a.contenido))
+      .map((a) => ({
+        id: a.id,
+        tipo: a.tipo,
+        titulo: a.titulo,
+        indicaciones: a.indicaciones,
+        contenido: a.tipo === "lectura" ? a.contenido : null,
+        url: a.tipo === "enlace" ? enlaceSeguro(a.url) : null,
+        vista: Boolean(a.visto_at),
+        completada: Boolean(a.completado_at),
+      })),
+  };
+}

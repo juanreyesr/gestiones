@@ -11,6 +11,9 @@ export type RawCompromiso = {
   cumplido_en_sesion_id: string | null;
   /** Ausente mientras no se aplique la migración 083. */
   no_aplica_at?: string | null;
+  /** Ausentes mientras no se aplique la migración 086. */
+  compartido_at?: string | null;
+  paciente_hecho_at?: string | null;
   created_at: string;
   orden: number;
 };
@@ -49,6 +52,8 @@ export function mapCompromiso(row: RawCompromiso): CompromisoRow {
     cumplido: row.cumplido,
     cumplidoEnSesionId: row.cumplido_en_sesion_id,
     noAplicaAt: row.no_aplica_at ?? null,
+    compartidoAt: row.compartido_at ?? null,
+    pacienteHechoAt: row.paciente_hecho_at ?? null,
     creadoAt: row.created_at,
     orden: row.orden,
   };

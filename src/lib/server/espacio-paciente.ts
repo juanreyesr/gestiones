@@ -1,0 +1,101 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { cookies } from "next/headers";
+import { armarEspacio, type CitaEspacio, type FilaAsignacion, type FilaCompromiso, type FilaEvaluacion } from "@/lib/espacio/vista";
+import { leerCitaPublica, tokenCita } from "./cita-publica";
+import { COOKIE_ESPACIO, sesionEspacioValida } from "./espacio-sesion";
+import { getSupabaseAdmin } from "./supabase-admin";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const esUuid = (v: unknown): v is string => typeof v === "string" && UUID_RE.test(v);
+
+export type FilaEspacio = { id: string; paciente_id: string; codigo: string; activo: boolean };
+
+type Acceso =
+  | { estado: "invalido" | "cerrado" | "no_disponible"; admin?: undefined; espacio?: undefined }
+  | { estado: "codigo" | "ok"; admin: SupabaseClient; espacio: FilaEspacio };
+
+/** Busca el espacio del enlace y comprueba la cookie. «codigo»: existe, pero falta escribir el código. */
+export async function accesoEspacio(token: string): Promise<Acceso> {
+  if (!esUuid(token)) return { estado: "invalido" };
+  const admin = getSupabaseAdmin();
+  if (!admin) return { estado: "no_disponible" };
+  const { data, error } = await admin
+    .from("gestionesjj_paciente_espacios")
+    .select("id,paciente_id,codigo,activo")
+    .eq("token", token)
+    .maybeSingle();
+  // Sin la migración 086 la tabla no existe.
+  if (error) return { estado: "no_disponible" };
+  const espacio = data as FilaEspacio | null;
+  if (!espacio) return { estado: "invalido" };
+  if (!espacio.activo) return { estado: "cerrado" };
+  const cookie = (await cookies()).get(COOKIE_ESPACIO)?.value;
+  return { estado: sesionEspacioValida(cookie, espacio) ? "ok" : "codigo", admin, espacio };
+}
+
+/** La próxima cita, también si asiste como pareja a la de otra persona (sin enlace a la cita ajena). */
+async function proximaCita(admin: SupabaseClient, pacienteId: string): Promise<CitaEspacio | null> {
+  const consulta = (columna: "paciente_id" | "pareja_paciente_id") =>
+    admin
+      .from("gestionesjj_citas")
+      .select("id,inicio")
+      .eq(columna, pacienteId)
+      .in("estado", ["pendiente", "confirmada"])
+      .gt("fin", new Date().toISOString())
+      .order("inicio", { ascending: true })
+      .limit(1);
+  const [propia, pareja] = await Promise.all([consulta("paciente_id"), consulta("pareja_paciente_id")]);
+  if (propia.error) throw new Error("citas");
+  const candidatas = [
+    ...((propia.data ?? []) as { id: string; inicio: string }[]).map((c) => ({ ...c, esPropia: true })),
+    ...((pareja.data ?? []) as { id: string; inicio: string }[]).map((c) => ({ ...c, esPropia: false })),
+  ].sort((a, b) => Date.parse(a.inicio) - Date.parse(b.inicio));
+  const elegida = candidatas[0];
+  const cita = elegida ? await leerCitaPublica(admin, elegida.id) : null;
+  if (!elegida || !cita) return null;
+  const token = elegida.esPropia ? tokenCita(elegida.id) : null;
+  return {
+    fecha: cita.fecha,
+    hora: `${cita.hora}${cita.aclaracion}`,
+    modalidad: cita.modalidad,
+    direccion: cita.direccion,
+    mapsUrl: cita.mapsUrl,
+    enlace: token ? `/cita/${token}` : null,
+  };
+}
+
+/** null si algo no se pudo leer: mejor pedir que reintente que mostrar un espacio vacío. */
+export async function leerEspacio(admin: SupabaseClient, pacienteId: string) {
+  const [paciente, compromisos, evaluaciones, asignaciones, cita] = await Promise.all([
+    admin.from("gestionesjj_pacientes").select("nombre,es_menor").eq("id", pacienteId).maybeSingle(),
+    admin
+      .from("gestionesjj_compromisos")
+      .select("id,descripcion,cumplido,no_aplica_at,compartido_at,paciente_hecho_at")
+      .eq("paciente_id", pacienteId)
+      .eq("cumplido", false)
+      .not("compartido_at", "is", null)
+      .order("created_at", { ascending: false }),
+    admin
+      .from("gestionesjj_evaluaciones")
+      .select("token,instrumento,estado,etiqueta,borrador")
+      .eq("paciente_id", pacienteId)
+      .eq("estado", "abierta")
+      .order("created_at", { ascending: false }),
+    admin
+      .from("gestionesjj_paciente_asignaciones")
+      .select("id,tipo,titulo,indicaciones,contenido,url,documento_id,visto_at,completado_at")
+      .eq("paciente_id", pacienteId)
+      .order("created_at", { ascending: false }),
+    proximaCita(admin, pacienteId).catch(() => undefined),
+  ]);
+  const fila = paciente.data as { nombre: string; es_menor: boolean | null } | null;
+  if (!fila || compromisos.error || evaluaciones.error || asignaciones.error || cita === undefined) return null;
+  return armarEspacio({
+    nombre: fila.nombre,
+    esMenor: fila.es_menor === true,
+    cita,
+    compromisos: (compromisos.data ?? []) as FilaCompromiso[],
+    evaluaciones: (evaluaciones.data ?? []) as FilaEvaluacion[],
+    asignaciones: (asignaciones.data ?? []) as FilaAsignacion[],
+  });
+}

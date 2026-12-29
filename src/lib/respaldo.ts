@@ -4,7 +4,7 @@
  * reglas de acceso le permiten, sin pasar por terceros).
  *
  * Incluye todas las tablas gestionesjj_* menos las de credenciales y estados
- * técnicos efímeros (tokens de Google, suscripciones push, vinculación de
+ * técnicos efímeros (tokens de Google, códigos de «Mi espacio», suscripciones push, vinculación de
  * Telegram e hilos de conversación del bot). No incluye los archivos subidos
  * (Storage), solo sus referencias.
  */
@@ -26,6 +26,7 @@ export const TABLAS_RESPALDO: { grupo: string; tablas: string[] }[] = [
       "gestionesjj_evaluacion_informes",
       "gestionesjj_evaluacion_seguimientos",
       "gestionesjj_paciente_documentos",
+      "gestionesjj_paciente_asignaciones",
       "gestionesjj_solicitudes_cita",
       "gestionesjj_disponibilidad",
       "gestionesjj_google_reservas",
