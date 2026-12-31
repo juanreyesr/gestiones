@@ -28,6 +28,7 @@ import { ModalPortal } from "../modal-portal";
 import { CitaForm } from "./cita-form";
 import { EnlaceAgendar } from "./enlace-agendar";
 import { MontoCita, PagadaCheckbox } from "./pagos";
+import { BotonPerfil, PerfilRapido } from "./perfil-rapido";
 import { BotonRepaso, RepasoDeCita } from "./repaso-cita";
 import { BTN_GHOST, BTN_PRIMARY, CITA_BADGES, CitaBadge, EmptyState, Field } from "./ui";
 
@@ -153,6 +154,7 @@ export function CitaDetalleModal({
   const activa = cita.estado === "pendiente" || cita.estado === "confirmada";
   const recordatorio = buildRecordatorio(cita, contacto);
   const [repaso, setRepaso] = useState(false);
+  const [perfil, setPerfil] = useState(false);
 
   return (
     <ModalPortal>
@@ -162,8 +164,11 @@ export function CitaDetalleModal({
           onClick={(event) => event.stopPropagation()}
         >
           <div className="mb-3 flex items-start justify-between gap-3">
-            <div>
-              <h3 className="text-lg font-semibold text-white">{nombre}</h3>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="min-w-0 break-words text-lg font-semibold text-white">{nombre}</h3>
+                {cita.pacienteId ? <BotonPerfil abierto={perfil} onClick={() => setPerfil(!perfil)} /> : null}
+              </div>
               <p className="mt-1 text-sm text-slate-300">{formatoFechaHora(cita.inicio)} – {formatoHora(cita.fin)}</p>
             </div>
             <div className="flex flex-col items-end gap-2">
@@ -176,6 +181,12 @@ export function CitaDetalleModal({
               ) : null}
             </div>
           </div>
+
+          {perfil && cita.pacienteId ? (
+            <div className="mb-4">
+              <PerfilRapido cita={cita} onAbrirExpediente={onAbrirExpediente} pacienteId={cita.pacienteId} />
+            </div>
+          ) : null}
 
           <div className="grid gap-2 text-sm text-slate-300">
             {cita.pareja ? (
@@ -362,6 +373,7 @@ export function AgendaView({
     // En el teléfono la semana completa no cabe: se empieza por la lista.
     typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches ? "lista" : "semana"
   );
+  const [perfilCitaId, setPerfilCitaId] = useState<string | null>(null);
   const [detalle, setDetalle] = useState<CitaRow | null>(null);
   const [editando, setEditando] = useState<CitaRow | null>(null);
   const [creandoInicio, setCreandoInicio] = useState<Date | null>(null);
@@ -562,23 +574,28 @@ export function AgendaView({
         ) : (
           <div className="grid gap-2">
             {proximas.map((cita) => (
-              <button
-                key={cita.id}
-                className="flex flex-wrap items-center justify-between gap-3 border border-white/10 bg-white/6 p-4 text-left transition hover:border-emerald-300/50"
-                onClick={() => setDetalle(cita)}
-                type="button"
-              >
-                <span>
-                  <span className="block text-sm font-semibold text-white">
-                    {cita.pacienteNombre ?? cita.contactoNombre ?? "Sin nombre"}
-                    {cita.pareja ? ` 👥 ${cita.pareja.nombre}` : ""}
-                  </span>
-                  <span className="mt-0.5 block text-sm text-slate-400">
-                    {formatoFechaHora(cita.inicio)} – {formatoHora(cita.fin)}
-                  </span>
-                </span>
-                <CitaBadge estado={cita.estado} />
-              </button>
+              <div key={cita.id} className="grid gap-3 border border-white/10 bg-white/6 p-4 transition hover:border-emerald-300/50">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <button className="min-w-0 flex-1 text-left" onClick={() => setDetalle(cita)} title="Ver la cita" type="button">
+                    <span className="block break-words text-sm font-semibold text-white">
+                      {cita.pacienteNombre ?? cita.contactoNombre ?? "Sin nombre"}
+                      {cita.pareja ? ` 👥 ${cita.pareja.nombre}` : ""}
+                    </span>
+                    <span className="mt-0.5 block text-sm text-slate-400">
+                      {formatoFechaHora(cita.inicio)} – {formatoHora(cita.fin)}
+                    </span>
+                  </button>
+                  <div className="flex items-center gap-2">
+                    {cita.pacienteId ? (
+                      <BotonPerfil abierto={perfilCitaId === cita.id} onClick={() => setPerfilCitaId(perfilCitaId === cita.id ? null : cita.id)} />
+                    ) : null}
+                    <CitaBadge estado={cita.estado} />
+                  </div>
+                </div>
+                {perfilCitaId === cita.id && cita.pacienteId ? (
+                  <PerfilRapido cita={cita} onAbrirExpediente={() => onOpenPaciente(cita.pacienteId as string)} pacienteId={cita.pacienteId} />
+                ) : null}
+              </div>
             ))}
           </div>
         )

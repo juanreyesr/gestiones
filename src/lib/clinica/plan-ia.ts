@@ -9,6 +9,7 @@ import { estadosFichas } from "@/lib/evaluaciones/fichas/intervencion";
 import { resumenRespuesta } from "@/lib/evaluaciones/resumen-respuesta";
 import { getAccessToken } from "./ai-client";
 import type { ContextoPlan, PlanIA } from "./plan-ia-catalogo";
+import { edadHoy } from "./edad";
 import type { MetaRow } from "./metas";
 import type { CompromisoRow, PacienteRow, SesionRow } from "./types";
 
@@ -17,15 +18,6 @@ export * from "./plan-ia-catalogo";
 /* ------------------------------ contexto ------------------------------ */
 
 const corta = (t: string | null | undefined, max: number) => (t ? t.trim().slice(0, max) : null);
-
-function edadDe(fechaNacimiento: string | null) {
-  if (!fechaNacimiento) return null;
-  const n = new Date(`${fechaNacimiento}T00:00:00`);
-  const hoy = new Date();
-  let e = hoy.getFullYear() - n.getFullYear();
-  if (hoy < new Date(hoy.getFullYear(), n.getMonth(), n.getDate())) e -= 1;
-  return e;
-}
 
 /** Metas de la ficha 1.1 más reciente (tabla meta / avance / plazo). */
 export function metasDeFicha(respuestas: EvaluacionRespuestaRow[]) {
@@ -99,7 +91,7 @@ export function contextoPlan(input: {
 
   return {
     paciente: {
-      edad: edadDe(p.fechaNacimiento),
+      edad: edadHoy(p.fechaNacimiento),
       esMenor: p.esMenor,
       genero: p.genero,
       ocupacion: p.ocupacion,

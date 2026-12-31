@@ -21,12 +21,12 @@ const TENDENCIA = {
   empeora: { texto: "empeoró", clase: "text-red-300" },
 } as const;
 
-const hace = (iso: string) => {
+export const hace = (iso: string) => {
   const dias = diasDesde(iso.length > 10 ? claveDiaLocal(new Date(iso)) : iso);
   return dias <= 0 ? "hoy" : dias === 1 ? "ayer" : `hace ${dias} días`;
 };
 
-function Texto({ children }: { children: string }) {
+export function Texto({ children }: { children: string }) {
   const [completo, setCompleto] = useState(false);
   const corto = recortar(children);
   return (
@@ -41,7 +41,7 @@ function Texto({ children }: { children: string }) {
   );
 }
 
-function Bloque({ children, titulo }: { children: React.ReactNode; titulo: string }) {
+export function Bloque({ children, titulo }: { children: React.ReactNode; titulo: string }) {
   return (
     <section className="min-w-0">
       <h4 className="mb-1 text-xs font-semibold uppercase text-slate-400">{titulo}</h4>
