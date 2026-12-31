@@ -63,20 +63,11 @@ import { SesionDetalle } from "./sesion-detalle";
 import { SesionEditor } from "./sesion-editor";
 import { BTN_ACCENT, BTN_GHOST, EmptyState, PacienteBadge, SectionCard } from "./ui";
 import { urlPublica } from "@/lib/url-publica";
+import { edadHoy } from "@/lib/clinica/edad";
 import { mensajeHojaDatos } from "@/lib/clinica/mensaje-paciente";
 import { enlaceWhatsApp } from "@/lib/clinica/recordatorio";
 
 type Vista = "ficha" | "editar" | "sesion" | "editar-sesion";
-
-function edad(fechaNacimiento: string | null) {
-  if (!fechaNacimiento) return null;
-  const nacimiento = new Date(`${fechaNacimiento}T00:00:00`);
-  const hoy = new Date();
-  let years = hoy.getFullYear() - nacimiento.getFullYear();
-  const cumpleEsteAnio = new Date(hoy.getFullYear(), nacimiento.getMonth(), nacimiento.getDate());
-  if (hoy < cumpleEsteAnio) years -= 1;
-  return years;
-}
 
 function DatoFicha({ label, value }: { label: string; value: string | null }) {
   if (!value) return null;
@@ -217,7 +208,7 @@ export function PacienteExpediente({
   // El botón general solo liga la sesión a la cita si esta es de hoy.
   const citaDeHoy =
     proximaCita && claveDiaLocal(new Date(proximaCita.inicio)) === claveDiaLocal(new Date()) ? proximaCita : null;
-  const anios = paciente ? edad(paciente.fechaNacimiento) : null;
+  const anios = paciente ? edadHoy(paciente.fechaNacimiento) : null;
   // Motivo de la próxima cita o, si no tiene, el de la cita más reciente de una sesión (prellena la ficha 1.1).
   const motivoUltimaCita = useMemo(
     () =>
