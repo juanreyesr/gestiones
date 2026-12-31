@@ -80,8 +80,8 @@ async function conPareja(supabase: Cliente, citas: CitaRow[]): Promise<CitaRow[]
   return parejas.size ? citas.map((c) => (parejas.has(c.id) ? { ...c, pareja: parejas.get(c.id) } : c)) : citas;
 }
 
-/** Próxima cita (activa, desde hoy) a la que el paciente asiste como pareja de otro. */
-export async function fetchProximaCitaComoPareja(pacienteId: string) {
+/** Próxima cita (activa; desde hoy, o desde el momento indicado) a la que el paciente asiste como pareja de otro. */
+export async function fetchProximaCitaComoPareja(pacienteId: string, desde?: Date) {
   const supabase = getSupabaseClient();
   if (!supabase || sinColumnasPareja) return null;
   const inicioDia = new Date();
@@ -91,7 +91,7 @@ export async function fetchProximaCitaComoPareja(pacienteId: string) {
     .select(CITA_COLUMNS)
     .eq("pareja_paciente_id", pacienteId)
     .in("estado", ["pendiente", "confirmada"])
-    .gte("inicio", inicioDia.toISOString())
+    .gte("inicio", (desde ?? inicioDia).toISOString())
     .order("inicio")
     .limit(1);
   if (error || !Array.isArray(data) || !data[0]) return null;

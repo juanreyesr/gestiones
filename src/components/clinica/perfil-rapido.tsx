@@ -73,7 +73,8 @@ export function PerfilRapido({
       fetchCompromisosSinCumplir(pacienteId),
       fetchMetas(pacienteId),
       fetchCitasDePaciente(pacienteId),
-      fetchProximaCitaComoPareja(pacienteId),
+      // Desde después de la cita que se está viendo: la consulta solo trae una.
+      fetchProximaCitaComoPareja(pacienteId, new Date(Math.max(Date.parse(inicio), Date.now()) + 1)),
       fetchEvaluacionesDePaciente(pacienteId),
       fetchRegistros(pacienteId, 365),
     ]);
@@ -90,7 +91,7 @@ export function PerfilRapido({
         compromisos.error && "pendientes",
         metas.error && "metas",
         citas.error && "citas",
-        (evaluaciones.error || registros.error) && "alertas",
+        (evaluaciones.error || informes.error || registros.error) && "alertas",
       ].filter(Boolean) as string[],
     };
   }, [citaId, inicio, pacienteId]);
